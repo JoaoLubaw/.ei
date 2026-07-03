@@ -32,7 +32,7 @@ CREATE TABLE public.transaction
 		-- 3 = Disputed (user flagged as not received after deadline).
 		-- 4 = Late (deadline passed without credit, pending user action).
 
-	transaction_status_updated_at timestamp NULL,	-- Timestamp of the last status change.
+	transaction_status_updated_at date NULL,	-- Date of the last status change.
 
 	-- Audit columns
 	row_creation_time timestamp NOT NULL   DEFAULT CURRENT_TIMESTAMP,	-- Row creation time.

@@ -326,7 +326,7 @@ public class HistoryTransactionItem
     public required string ProgramLogo { get; init; }
     public required int Points { get; init; }
     public required Color StatusColor { get; init; }
-    public required DateOnly ExpectedDate { get; init; }
+    public required DateOnly? ExpectedDate { get; init; }
     public DateOnly? ReceivedDate { get; init; }
 
     public string FormattedPoints => $"{Points.ToString("N0", CultureInfo.GetCultureInfo("pt-BR"))} pts";

@@ -55,7 +55,7 @@ public class TransactionDetailResponseDto
     /// Calculated deadline date (purchase date + deadline days).
     /// </summary>
     [JsonPropertyName("deadline")]
-    public DateOnly Deadline { get; set; }
+    public DateOnly? Deadline { get; set; }
 
     /// <summary>
     /// Whether the transaction is past its deadline and still pending.
@@ -79,7 +79,7 @@ public class TransactionDetailResponseDto
     /// Actual points credited by the program, once confirmed.
     /// </summary>
     [JsonPropertyName("transactionActualReceivedPoints")]
-    public int TransactionActualReceivedPoints { get; set; }
+    public decimal? TransactionActualReceivedPoints { get; set; }
 
     /// <summary>
     /// Current status of the transaction.
@@ -91,7 +91,7 @@ public class TransactionDetailResponseDto
     /// Date-time of the last status change.
     /// </summary>
     [JsonPropertyName("transactionStatusUpdatedAt")]
-    public DateTime? TransactionStatusUpdatedAt { get; set; }
+    public DateOnly? TransactionStatusUpdatedAt { get; set; }
 
     /// <summary>
     /// Associated loyalty program summary for card rendering.
@@ -138,7 +138,7 @@ public class TransactionDto
     public int TransactionEstimatedPoints { get; set; }
 
     [JsonPropertyName("transactionActualReceivedPoints")]
-    public int TransactionActualReceivedPoints { get; set; }
+    public decimal? TransactionActualReceivedPoints { get; set; }
 
     [JsonPropertyName("transactionPurchaseDate")]
     public DateOnly TransactionPurchaseDate { get; set; }
@@ -153,10 +153,10 @@ public class TransactionDto
     public TransactionStatus TransactionStatus { get; set; }
 
     [JsonPropertyName("transactionStatusUpdatedAt")]
-    public DateTime? TransactionStatusUpdatedAt { get; set; }
+    public DateOnly? TransactionStatusUpdatedAt { get; set; }
 
     [JsonPropertyName("deadline")]
-    public DateOnly Deadline { get; set; }
+    public DateOnly? Deadline { get; set; }
 
     [JsonPropertyName("isOverdue")]
     public bool IsOverdue { get; set; }

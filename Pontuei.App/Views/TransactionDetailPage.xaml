@@ -79,99 +79,58 @@
             <!-- ── FORMULÁRIO ─────────────────────────────────────────── -->
             <VerticalStackLayout Padding="24,0" Spacing="16">
 
-                <!-- DESCRIÇÃO DO ITEM COMPRADO -->
-                <VerticalStackLayout Spacing="6">
-                    <Label Text="DESCRIÇÃO DE ITEM COMPRADO"
-                           TextColor="#9E9E9E"
-                           FontFamily="PoppinsSemibold"
-                           FontSize="11" />
-                    <Border x:Name="DescriptionBorder"
-                            BackgroundColor="White"
-                            StrokeThickness="0"
-                            Padding="0">
+<VerticalStackLayout Spacing="6">
+                    <Label Text="DESCRIÇÃO DE ITEM COMPRADO" TextColor="#9E9E9E" FontFamily="PoppinsSemibold" FontSize="11" />
+                    <Border x:Name="DescriptionBorder" BackgroundColor="White" StrokeThickness="0" Padding="0">
                         <Border.StrokeShape>
                             <RoundRectangle CornerRadius="12" />
                         </Border.StrokeShape>
                         <Border.Shadow>
                             <Shadow Brush="Black" Offset="0,2" Radius="6" Opacity="0.06" />
                         </Border.Shadow>
-                        <Entry x:Name="DescriptionEntry"
-                               Text="{Binding Description}"
-                               Placeholder="Ex: TV Samsung 55&quot;"
-                               PlaceholderColor="#BDBDBD"
-                               TextColor="#1A1A1A"
-                               FontFamily="PoppinsRegular"
-                               FontSize="15"
-                               Margin="16,12"
-                               IsReadOnly="{Binding IsReadOnly}" />
+                        <Entry x:Name="DescriptionEntry" Text="{Binding Description}" Placeholder="Ex: TV Samsung 55&quot;"
+                               PlaceholderColor="#BDBDBD" TextColor="#1A1A1A" FontFamily="PoppinsRegular" FontSize="15"
+                               Margin="16,12" IsReadOnly="{Binding IsReadOnly}" TextChanged="OnFieldTextChanged" />
                     </Border>
+                    <Label x:Name="DescriptionError" TextColor="#E53935" FontFamily="PoppinsRegular" FontSize="11" Margin="12,0,0,0" IsVisible="False" />
                 </VerticalStackLayout>
 
-                <!-- LUGAR DE COMPRA -->
                 <VerticalStackLayout Spacing="6">
-                    <Label Text="LUGAR DE COMPRA"
-                           TextColor="#9E9E9E"
-                           FontFamily="PoppinsSemibold"
-                           FontSize="11" />
-                    <Border BackgroundColor="White"
-                            StrokeThickness="0"
-                            Padding="0">
-                        <Border.StrokeShape>
+                    <Label Text="LUGAR DE COMPRA" TextColor="#9E9E9E" FontFamily="PoppinsSemibold" FontSize="11" />
+                    <Border x:Name="StoreBorder" BackgroundColor="White" StrokeThickness="0" Padding="0"> <Border.StrokeShape>
                             <RoundRectangle CornerRadius="12" />
                         </Border.StrokeShape>
                         <Border.Shadow>
                             <Shadow Brush="Black" Offset="0,2" Radius="6" Opacity="0.06" />
                         </Border.Shadow>
-                        <Entry x:Name="StoreEntry"
-                               Text="{Binding Store}"
-                               Placeholder="Ex: Casas Bahia"
-                               PlaceholderColor="#BDBDBD"
-                               TextColor="#1A1A1A"
-                               FontFamily="PoppinsRegular"
-                               FontSize="15"
-                               Margin="16,12"
-                               IsReadOnly="{Binding IsReadOnly}" />
+                        <Entry x:Name="StoreEntry" Text="{Binding Store}" Placeholder="Ex: Casas Bahia"
+                               PlaceholderColor="#BDBDBD" TextColor="#1A1A1A" FontFamily="PoppinsRegular" FontSize="15"
+                               Margin="16,12" IsReadOnly="{Binding IsReadOnly}" TextChanged="OnFieldTextChanged" />
                     </Border>
+                    <Label x:Name="StoreError" TextColor="#E53935" FontFamily="PoppinsRegular" FontSize="11" Margin="12,0,0,0" IsVisible="False" />
                 </VerticalStackLayout>
 
-                <!-- VALOR TOTAL -->
                 <VerticalStackLayout Spacing="6">
-                    <Label Text="VALOR TOTAL"
-                           TextColor="#9E9E9E"
-                           FontFamily="PoppinsSemibold"
-                           FontSize="11" />
-                    <Border BackgroundColor="White"
-                            StrokeThickness="0"
-                            Padding="0">
-                        <Border.StrokeShape>
+                    <Label Text="VALOR TOTAL" TextColor="#9E9E9E" FontFamily="PoppinsSemibold" FontSize="11" />
+                    <Border x:Name="TotalValueBorder" BackgroundColor="White" StrokeThickness="0" Padding="0"> <Border.StrokeShape>
                             <RoundRectangle CornerRadius="12" />
                         </Border.StrokeShape>
                         <Border.Shadow>
                             <Shadow Brush="Black" Offset="0,2" Radius="6" Opacity="0.06" />
                         </Border.Shadow>
-                        <Entry x:Name="TotalValueEntry"
-                               Text="{Binding FormattedTotalValue}"
-                               Placeholder="R$ 0,00"
-                               PlaceholderColor="#BDBDBD"
-                               TextColor="#1A1A1A"
-                               FontFamily="PoppinsRegular"
-                               FontSize="15"
-                               Keyboard="Numeric"
-                               Margin="16,12"
-                               IsReadOnly="{Binding IsReadOnly}"
-                               TextChanged="OnTotalValueTextChanged" />
+                        <Entry x:Name="TotalValueEntry" Placeholder="R$ 0,00" PlaceholderColor="#BDBDBD" TextColor="#1A1A1A"
+                               FontFamily="PoppinsRegular" FontSize="15" Keyboard="Numeric" Margin="16,12"
+                               IsReadOnly="{Binding IsReadOnly}" TextChanged="OnTotalValueTextChanged" /> 
                     </Border>
+                    <Label x:Name="TotalValueError" TextColor="#E53935" FontFamily="PoppinsRegular" FontSize="11" Margin="12,0,0,0" IsVisible="False" />
                 </VerticalStackLayout>
+                <Grid ColumnDefinitions="*, 16, *" ColumnSpacing="0">
 
-                <!-- DATA DE COMPRA + DATA DE RECEBIMENTO/RECEBIMENTO DE ITENS -->
-                <Grid ColumnDefinitions="*, 16, *" ColumnSpacing="0"> 
-
-                    <!-- DATA DE COMPRA -->
                     <VerticalStackLayout Grid.Column="0" Spacing="6">
-                        <Label Text="DATA DE COMPRA"
-                               TextColor="#9E9E9E"
-                               FontFamily="PoppinsSemibold"
-                               FontSize="11" />
+                        <Label Text="{Binding FirstDateHeader}"
+                            TextColor="#9E9E9E"
+                            FontFamily="PoppinsSemibold"
+                            FontSize="11" />
                         <Border BackgroundColor="White"
                                 StrokeThickness="0"
                                 Padding="0">
@@ -182,20 +141,19 @@
                                 <Shadow Brush="Black" Offset="0,2" Radius="6" Opacity="0.06" />
                             </Border.Shadow>
                             <Grid ColumnDefinitions="*, Auto" Padding="12,10">
-                                <Label x:Name="PurchaseDateLabel"
-                                       Grid.Column="0"
-                                       Text="{Binding FormattedPurchaseDate}"
-                                       TextColor="#1A1A1A"
-                                       FontFamily="PoppinsRegular"
-                                       FontSize="14"
-                                       VerticalOptions="Center" />
+                                <Label Grid.Column="0"
+                                    Text="{Binding FormattedFirstDate}"
+                                    TextColor="#1A1A1A"
+                                    FontFamily="PoppinsRegular"
+                                    FontSize="14"
+                                    VerticalOptions="Center" />
                                 <Image Grid.Column="1"
-                                       Source="calendar.svg"
-                                       IsVisible="{Binding IsEditable}"
-                                       WidthRequest="20"
-                                       HeightRequest="20"
-                                       Aspect="AspectFit"
-                                       VerticalOptions="Center">
+                                    Source="calendar.svg"
+                                    IsVisible="{Binding IsEditable}"
+                                    WidthRequest="20"
+                                    HeightRequest="20"
+                                    Aspect="AspectFit"
+                                    VerticalOptions="Center">
                                     <Image.GestureRecognizers>
                                         <TapGestureRecognizer Tapped="OnPickPurchaseDateTapped" />
                                     </Image.GestureRecognizers>
@@ -204,14 +162,11 @@
                         </Border>
                     </VerticalStackLayout>
 
-                    <!-- DATA DE RECEBIMENTO / RECEBIMENTO DE ITENS -->
                     <VerticalStackLayout Grid.Column="2" Spacing="6">
-                        <!-- Label muda conforme modo -->
-                        <Label x:Name="ReceiptDateLabel"
-                               Text="RECEBIMENTO DE ITENS"
-                               TextColor="#9E9E9E"
-                               FontFamily="PoppinsSemibold"
-                               FontSize="11" />
+                        <Label Text="{Binding SecondDateHeader}"
+                            TextColor="#9E9E9E"
+                            FontFamily="PoppinsSemibold"
+                            FontSize="11" />
                         <Border BackgroundColor="White"
                                 StrokeThickness="0"
                                 Padding="0">
@@ -221,21 +176,32 @@
                             <Border.Shadow>
                                 <Shadow Brush="Black" Offset="0,2" Radius="6" Opacity="0.06" />
                             </Border.Shadow>
-                            <Grid ColumnDefinitions="*, Auto" Padding="12,10">
-                                <Label x:Name="ReceiptDateValueLabel"
-                                       Grid.Column="0"
-                                       Text="{Binding FormattedReceiptDate}"
-                                       TextColor="#1A1A1A"
-                                       FontFamily="PoppinsRegular"
-                                       FontSize="14"
-                                       VerticalOptions="Center" />
-                                <Image Grid.Column="1"
-                                       Source="calendar.svg"
-                                       IsVisible="{Binding IsEditable}"
-                                       WidthRequest="20"
-                                       HeightRequest="20"
-                                       Aspect="AspectFit"
-                                       VerticalOptions="Center">
+                            <Grid ColumnDefinitions="*, Auto, Auto" Padding="12,10">
+                                <Label Grid.Column="0"
+                                    Text="{Binding FormattedSecondDate}"
+                                    TextColor="{Binding ReceiptDateTextColor}"
+                                    FontFamily="PoppinsRegular"
+                                    FontSize="14"
+                                    VerticalOptions="Center" />
+                                <Label Grid.Column="1"
+                                    Text="×"
+                                    IsVisible="{Binding CanClearReceiptDate}"
+                                    TextColor="#BDBDBD"
+                                    FontSize="18"
+                                    WidthRequest="24"
+                                    HorizontalOptions="Center"
+                                    VerticalOptions="Center">
+                                    <Label.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnClearReceiptDateTapped" />
+                                    </Label.GestureRecognizers>
+                                </Label>
+                                <Image Grid.Column="2"
+                                    Source="calendar.svg"
+                                    IsVisible="{Binding IsEditable}"
+                                    WidthRequest="20"
+                                    HeightRequest="20"
+                                    Aspect="AspectFit"
+                                    VerticalOptions="Center">
                                     <Image.GestureRecognizers>
                                         <TapGestureRecognizer Tapped="OnPickReceiptDateTapped" />
                                     </Image.GestureRecognizers>
@@ -243,9 +209,8 @@
                             </Grid>
                         </Border>
                     </VerticalStackLayout>
-                </Grid>
 
-                <!-- PRAZO DE RECEBIMENTO + PONTUAÇÃO DO DIA -->
+                </Grid>
                 <Grid ColumnDefinitions="*, 16, *" ColumnSpacing="0">
 
                     <!-- PRAZO DE RECEBIMENTO (stepper) -->
@@ -263,7 +228,7 @@
                             <Border.Shadow>
                                 <Shadow Brush="Black" Offset="0,2" Radius="6" Opacity="0.06" />
                             </Border.Shadow>
-                            <Grid ColumnDefinitions="Auto, *, Auto" Padding="10,10">
+                            <Grid x:Name="DeadlineStepperGrid" ColumnDefinitions="Auto, *, Auto" Padding="10,10">
                                 <!-- Botão − -->
                                 <Label Grid.Column="0"
                                        Text="−"
@@ -309,9 +274,10 @@
                     <!-- PONTUAÇÃO DO DIA (stepper) -->
                     <VerticalStackLayout Grid.Column="2" Spacing="6">
                         <Label Text="PONTUAÇÃO DO DIA"
-                               TextColor="#9E9E9E"
-                               FontFamily="PoppinsSemibold"
-                               FontSize="11" />
+                            x:Name="PointsPerRealLabel"
+                            TextColor="#9E9E9E"
+                            FontFamily="PoppinsSemibold"
+                            FontSize="11" />
                         <Border BackgroundColor="White"
                                 StrokeThickness="0"
                                 Padding="0">
@@ -321,56 +287,67 @@
                             <Border.Shadow>
                                 <Shadow Brush="Black" Offset="0,2" Radius="6" Opacity="0.06" />
                             </Border.Shadow>
-                            <Grid ColumnDefinitions="Auto, *, Auto" Padding="10,10">
-                                <!-- Botão − -->
-                                <Label Grid.Column="0"
-                                       Text="−"
-                                       TextColor="#C0392B"
-                                       IsVisible="{Binding IsEditable}"
-                                       FontSize="20"
-                                       FontFamily="PoppinsSemibold"
-                                       VerticalOptions="Center"
-                                       HorizontalOptions="Center"
-                                       WidthRequest="28">
-                                    <Label.GestureRecognizers>
-                                        <TapGestureRecognizer Tapped="OnPointsMinus" />
-                                    </Label.GestureRecognizers>
-                                </Label>
+                            <Grid x:Name="PointsStepperGrid" ColumnDefinitions="Auto, *, Auto" Padding="10,10">
 
-                                <Label Grid.Column="1"
-                                       x:Name="PointsPerRealLabel"
-                                       Text="{Binding PointsPerRealDisplay}"
-                                       TextColor="#1A1A1A"
-                                       FontFamily="PoppinsRegular"
-                                       FontSize="14"
-                                       HorizontalOptions="Center"
-                                       VerticalOptions="Center" />
+                                <!-- Botão − : Button nativo para Pressed/Released reais no Android -->
+                                <Button Grid.Column="0"
+                                        x:Name="PointsMinusButton"
+                                        Text="−"
+                                        TextColor="#C0392B"
+                                        FontSize="20"
+                                        FontFamily="PoppinsSemibold"
+                                        BackgroundColor="Transparent"
+                                        BorderWidth="0"
+                                        Padding="0"
+                                        WidthRequest="36"
+                                        HeightRequest="36"
+                                        CornerRadius="8"
+                                        HorizontalOptions="Center"
+                                        VerticalOptions="Center"
+                                        IsVisible="{Binding IsEditable}"
+                                        Pressed="OnPointsMinusPressed"
+                                        Released="OnPointsStepperReleased" />
 
-                                <!-- Botão + -->
-                                <Label Grid.Column="2"
-                                       Text="+"
-                                       IsVisible="{Binding IsEditable}"
-                                       TextColor="#4E8A61"
-                                       FontSize="20"
-                                       FontFamily="PoppinsSemibold"
-                                       VerticalOptions="Center"
-                                       HorizontalOptions="Center"
-                                       WidthRequest="28">
-                                    <Label.GestureRecognizers>
-                                        <TapGestureRecognizer Tapped="OnPointsPlus" />
-                                    </Label.GestureRecognizers>
-                                </Label>
+                                <Entry Grid.Column="1"
+                                    x:Name="PointsEntry"
+                                    Keyboard="{x:Static Keyboard.Numeric}"
+                                    TextColor="#1A1A1A"
+                                    FontFamily="PoppinsRegular"
+                                    FontSize="14"
+                                    HorizontalOptions="Center"
+                                    VerticalOptions="Center"
+                                    HorizontalTextAlignment="Center"
+                                    TextChanged="OnPointsTextChanged"
+                                    Unfocused="OnPointsUnfocused" />
+
+                                <!-- Botão + : Button nativo para Pressed/Released reais no Android -->
+                                <Button Grid.Column="2"
+                                        x:Name="PointsPlusButton"
+                                        Text="+"
+                                        TextColor="#4E8A61"
+                                        FontSize="20"
+                                        FontFamily="PoppinsSemibold"
+                                        BackgroundColor="Transparent"
+                                        BorderWidth="0"
+                                        Padding="0"
+                                        WidthRequest="36"
+                                        HeightRequest="36"
+                                        CornerRadius="8"
+                                        HorizontalOptions="Center"
+                                        VerticalOptions="Center"
+                                        IsVisible="{Binding IsEditable}"
+                                        Pressed="OnPointsPlusPressed"
+                                        Released="OnPointsStepperReleased" />
                             </Grid>
                         </Border>
 
-                        <!-- (por real) -->
                         <Label Text="(por real)"
-                               TextColor="#9E9E9E"
-                               FontFamily="PoppinsRegular"
-                               FontSize="11"
-                               HorizontalOptions="Center"
-                               Margin="0,-4,0,0" />
-                    </VerticalStackLayout>
+                            TextColor="#9E9E9E"
+                            FontFamily="PoppinsRegular"
+                            FontSize="11"
+                            HorizontalOptions="Center"
+                            Margin="0,-4,0,0" />
+                    </VerticalStackLayout>                
                 </Grid>
 
                 <!-- PROGRAMA DE PONTUAÇÃO -->
@@ -398,22 +375,44 @@
                             </Border.Background>
                             <Border.GestureRecognizers>
                                 <TapGestureRecognizer Tapped="OnChangeProgramTapped" />
-                            </Border.GestureRecognizers>
+                                </Border.GestureRecognizers>
+                        
                             <HorizontalStackLayout Padding="14,0" Spacing="6" VerticalOptions="Center">
+                                <!-- FIX 4: logo shown when URL is available; name label is the fallback -->
+                                <Border x:Name="ProgramLogoBorder"
+                                        WidthRequest="24"
+                                        HeightRequest="24"
+                                        BackgroundColor="White"
+                                        StrokeThickness="0"
+                                        IsVisible="False"
+                                        VerticalOptions="Center">
+                                    <Border.StrokeShape>
+                                        <RoundRectangle CornerRadius="12" />
+                                    </Border.StrokeShape>
+                                    <Image x:Name="ProgramLogoImage"
+                                           WidthRequest="20"
+                                           HeightRequest="20"
+                                           Aspect="AspectFit"
+                                           HorizontalOptions="Center"
+                                           VerticalOptions="Center" />
+                                </Border>
                                 <Label x:Name="ProgramNameLabel"
                                        Text="Livelo"
                                        TextColor="White"
                                        FontSize="13"
                                        FontFamily="PoppinsSemibold"
-                                       VerticalOptions="Center" />
+                                       VerticalOptions="Center" /> 
                                 <Image Source="change.svg"
-                                    IsVisible="{Binding IsEditable}"
+                                       IsVisible="{Binding IsEditable}"
                                        WidthRequest="14"
                                        HeightRequest="14"
                                        VerticalOptions="Center" />
                             </HorizontalStackLayout>
+                            
                         </Border>
+                
                     </Grid>
+                    <Label x:Name="ProgramError" TextColor="#E53935" FontFamily="PoppinsRegular" FontSize="11" HorizontalOptions="End" Margin="0,0,4,0" IsVisible="False" />
                 </VerticalStackLayout>
 
                 <!-- MÍDIAS (pasta) -->
@@ -444,102 +443,84 @@
                 </VerticalStackLayout>
 
                 <!-- ── PAINEL ATUALIZAR STATUS (visível ao tocar em "Atualizar status") ── -->
-                <Border x:Name="UpdateStatusPanel"
-                        BackgroundColor="White"
-                        StrokeThickness="1"
-                        Stroke="#E0D8D8"
-                        IsVisible="False"
-                        Margin="0,8,0,0">
-                    <Border.StrokeShape>
-                        <RoundRectangle CornerRadius="16" />
-                    </Border.StrokeShape>
-                    <Border.Shadow>
-                        <Shadow Brush="Black" Offset="0,4" Radius="10" Opacity="0.08" />
-                    </Border.Shadow>
+<Border x:Name="UpdateStatusPanel"
+        BackgroundColor="White"
+        StrokeThickness="1"
+        Stroke="#E0D8D8"
+        IsVisible="False"
+        Margin="0,8,0,0">
+    <Border.StrokeShape>
+        <RoundRectangle CornerRadius="16" />
+    </Border.StrokeShape>
+    <Border.Shadow>
+        <Shadow Brush="Black" Offset="0,4" Radius="10" Opacity="0.08" />
+    </Border.Shadow>
 
-                    <VerticalStackLayout Padding="20,16" Spacing="16">
+    <VerticalStackLayout Padding="20,16" Spacing="16">
 
-                        <!-- Campo DATA -->
-                        <VerticalStackLayout Spacing="6">
-                            <Label Text="DATA"
-                                   TextColor="#9E9E9E"
-                                   FontFamily="PoppinsSemibold"
-                                   FontSize="11" />
-                            <Border BackgroundColor="#F5F5F5"
-                                    StrokeThickness="0"
-                                    Padding="0">
-                                <Border.StrokeShape>
-                                    <RoundRectangle CornerRadius="10" />
-                                </Border.StrokeShape>
-                                <Grid ColumnDefinitions="*, Auto" Padding="12,10">
-                                    <Label x:Name="StatusDateLabel"
-                                           Grid.Column="0"
-                                           Text="{Binding FormattedStatusDate}"
-                                           TextColor="#1A1A1A"
-                                           FontFamily="PoppinsRegular"
-                                           FontSize="14"
-                                           VerticalOptions="Center" />
-                                    <Image Grid.Column="1"
-                                           Source="calendar.svg"
-                                           IsVisible="{Binding IsEditable}"
-                                           WidthRequest="20"
-                                           HeightRequest="20"
-                                           Aspect="AspectFit"
-                                           VerticalOptions="Center">
-                                        <Image.GestureRecognizers>
-                                            <TapGestureRecognizer Tapped="OnPickStatusDateTapped" />
-                                        </Image.GestureRecognizers>
-                                    </Image>
-                                </Grid>
-                            </Border>
-                        </VerticalStackLayout>
+        <VerticalStackLayout Spacing="6">
+            <Label Text="DATA" TextColor="#9E9E9E" FontFamily="PoppinsSemibold" FontSize="11" />
+            <Border BackgroundColor="#F5F5F5" StrokeThickness="0" Padding="0">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="10" />
+                </Border.StrokeShape>
+                <Grid ColumnDefinitions="*, Auto" Padding="12,10">
+                    <Label x:Name="StatusDateLabel" Grid.Column="0" Text="{Binding FormattedStatusDate}" TextColor="#1A1A1A" FontFamily="PoppinsRegular" FontSize="14" VerticalOptions="Center" />
+                    <Image Grid.Column="1" Source="calendar.svg" WidthRequest="20" HeightRequest="20" Aspect="AspectFit" VerticalOptions="Center">
+                        <Image.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnPickStatusDateTapped" />
+                        </Image.GestureRecognizers>
+                    </Image>
+                </Grid>
+            </Border>
+        </VerticalStackLayout>
 
-                        <!-- Botões Contestado / Recebido -->
-                        <Grid ColumnDefinitions="*, 12, *">
-                            <Border Grid.Column="0"
-                                    BackgroundColor="#343a46"
-                                    StrokeThickness="0"
-                                    HeightRequest="44">
-                                <Border.StrokeShape>
-                                    <RoundRectangle CornerRadius="22" />
-                                </Border.StrokeShape>
-                                <Border.GestureRecognizers>
-                                    <TapGestureRecognizer Tapped="OnContestedTapped" />
-                                </Border.GestureRecognizers>
-                                <Label Text="Contestado"
-                                       TextColor="White"
-                                       FontFamily="PoppinsSemibold"
-                                       FontSize="14"
-                                       HorizontalOptions="Center"
-                                       VerticalOptions="Center" />
-                            </Border>
+        <VerticalStackLayout Spacing="6">
+            <Label Text="PONTOS RECEBIDOS" TextColor="#9E9E9E" FontFamily="PoppinsSemibold" FontSize="11" />
+            <Border BackgroundColor="#F5F5F5" StrokeThickness="0" HeightRequest="44" Padding="0">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="10" />
+                </Border.StrokeShape>
+                <Entry x:Name="ActualPointsEntry" Keyboard="Numeric" TextColor="#1A1A1A" FontFamily="PoppinsRegular" FontSize="14" Margin="12,0" BackgroundColor="Transparent" VerticalOptions="Center" />
+            </Border>
+        </VerticalStackLayout>
 
-                            <Border Grid.Column="2"
-                                    StrokeThickness="0"
-                                    HeightRequest="44">
-                                <Border.StrokeShape>
-                                    <RoundRectangle CornerRadius="22" />
-                                </Border.StrokeShape>
-                                <Border.Background>
-                                    <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
-                                        <GradientStop Color="#4E8A61" Offset="0.0" />
-                                        <GradientStop Color="#3A6B4A" Offset="1.0" />
-                                    </LinearGradientBrush>
-                                </Border.Background>
-                                <Border.GestureRecognizers>
-                                    <TapGestureRecognizer Tapped="OnReceivedTapped" />
-                                </Border.GestureRecognizers>
-                                <Label Text="Recebido"
-                                       TextColor="White"
-                                       FontFamily="PoppinsSemibold"
-                                       FontSize="14"
-                                       HorizontalOptions="Center"
-                                       VerticalOptions="Center" />
-                            </Border>
-                        </Grid>
+        <Grid ColumnDefinitions="*, 12, *">
+            <Border Grid.Column="0" BackgroundColor="#343a46" StrokeThickness="0" HeightRequest="44">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="22" />
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnContestedTapped" />
+                </Border.GestureRecognizers>
+                <Label Text="Contestado" TextColor="White" FontFamily="PoppinsSemibold" FontSize="14" HorizontalOptions="Center" VerticalOptions="Center" />
+            </Border>
 
-                    </VerticalStackLayout>
-                </Border>
+            <Border Grid.Column="2" StrokeThickness="0" HeightRequest="44">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="22" />
+                </Border.StrokeShape>
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                        <GradientStop Color="#4E8A61" Offset="0.0" />
+                        <GradientStop Color="#3A6B4A" Offset="1.0" />
+                    </LinearGradientBrush>
+                </Border.Background>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnReceivedTapped" />
+                </Border.GestureRecognizers>
+                <Label Text="Recebido" TextColor="White" FontFamily="PoppinsSemibold" FontSize="14" HorizontalOptions="Center" VerticalOptions="Center" />
+            </Border>
+        </Grid>
+
+        <Label Text="Cancelar" TextColor="#9E9E9E" FontFamily="PoppinsSemibold" FontSize="13" HorizontalOptions="Center" Margin="0,4,0,0">
+            <Label.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnCancelStatusUpdateTapped" />
+            </Label.GestureRecognizers>
+        </Label>
+
+    </VerticalStackLayout>
+</Border>
 
                 <!-- ── BOTÃO ATUALIZAR STATUS (somente modo Visualizar) ── -->
                 <Border x:Name="UpdateStatusButton"
@@ -558,7 +539,9 @@
                     <Border.GestureRecognizers>
                         <TapGestureRecognizer Tapped="OnUpdateStatusTapped" />
                     </Border.GestureRecognizers>
-                    <Label Text="Atualizar status"
+                    <!-- FIX 2: named so code-behind can switch text to "Confirmar recebimento de itens" -->
+                    <Label x:Name="UpdateStatusButtonLabel"
+                           Text="Atualizar status"
                            TextColor="#1A1A1A"
                            FontFamily="PoppinsSemibold"
                            FontSize="15"

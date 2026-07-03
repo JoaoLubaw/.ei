@@ -24,7 +24,6 @@ public class ApiClient
     private static readonly JsonSerializerOptions _jsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         Converters = { new JsonStringEnumConverter() }
     };
 
@@ -172,10 +171,25 @@ public class ApiClient
         try
         {
             using JsonDocument doc = JsonDocument.Parse(body);
+
             if (doc.RootElement.TryGetProperty("message", out JsonElement msg))
                 return msg.GetString();
+
+            if (doc.RootElement.TryGetProperty("errors", out JsonElement errors) && errors.ValueKind == JsonValueKind.Object)
+            {
+                foreach (JsonProperty property in errors.EnumerateObject())
+                {
+                    if (property.Value.ValueKind == JsonValueKind.Array && property.Value.GetArrayLength() > 0)
+                    {
+                        return property.Value[0].GetString();
+                    }
+                }
+            }
+
+            if (doc.RootElement.TryGetProperty("title", out JsonElement title))
+                return title.GetString();
         }
-        catch { /* body is not a valid JSON */ }
+        catch { }
         return null;
     }
 

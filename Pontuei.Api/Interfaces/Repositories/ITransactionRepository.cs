@@ -74,7 +74,7 @@ public interface ITransactionRepository
     /// <param name="actualReceivedPoints"></param>
     /// <param name="updatedBy"></param>
     /// <returns></returns>
-    Task<Transaction> UpdateStatusAsync(Transaction transaction, TransactionStatus newStatus, decimal? actualReceivedPoints, string updatedBy);
+    Task<Transaction> UpdateStatusAsync(Transaction transaction, TransactionStatus newStatus, decimal? actualReceivedPoints, DateOnly? statusEffectiveDate, string updatedBy);
 
     /// <summary>
     /// Deletes a transaction row and its associated media rows (cascade).

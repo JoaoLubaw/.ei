@@ -497,7 +497,7 @@ public class TransactionService : ITransactionService
 
         _logger.LogInformation("Updating status of transaction {TransactionId} for user {UserId} to {NewStatus} by user {CurrentUserId}.", transactionId, userId, dto.TransactionStatus, currentUserId);
 
-        transaction = await _transactionRepository.UpdateStatusAsync(transaction, dto.TransactionStatus, dto.TransactionActualReceivedPoints, currentUserId.ToString());
+        transaction = await _transactionRepository.UpdateStatusAsync(transaction, dto.TransactionStatus, dto.TransactionActualReceivedPoints, dto.TransactionStatusEffectiveDate, currentUserId.ToString());
 
         bool saved = await _unitOfWork.CommitAsync();
 
@@ -620,10 +620,14 @@ public class TransactionService : ITransactionService
 
         _logger.LogInformation("Successfully added media {MediaId} to transaction {TransactionId} for user {UserId} by user {CurrentUserId}.", newMedia.TransactionMediaId, transactionId, userId, currentUserId);
 
+        TransactionMediaDto resultDto = newMedia.Adapt<TransactionMediaDto>();
+
+        SignMediaUrls(new List<TransactionMediaDto> { resultDto });
+
         return new ApiResult<TransactionMediaDto>(
             InternalResultCode.NO_ERROR,
             HttpStatusCode.Created,
-            newMedia.Adapt<TransactionMediaDto>()
+            resultDto
         );
     }
 
@@ -748,12 +752,19 @@ public class TransactionService : ITransactionService
     {
         string bucket = _configuration["Storage:BucketMedia"] ?? throw new ArgumentNullException("Storage:BucketMedia is not configured.");
 
+        string bucketPrefix = $"/{bucket}/";
+
         foreach (TransactionMediaDto media in mediaDtos)
         {
-            if (!string.IsNullOrEmpty(media.TransactionMediaFileUrl) && !media.TransactionMediaFileUrl.StartsWith("http"))
-            {
-                media.TransactionMediaFileUrl = _storageService.GeneratePreSignedUrl(bucket, media.TransactionMediaFileUrl);
-            }
+            if (string.IsNullOrEmpty(media.TransactionMediaFileUrl)) continue;
+
+            if (media.TransactionMediaFileUrl.StartsWith("http", StringComparison.OrdinalIgnoreCase)) continue;
+
+            string objectKey = media.TransactionMediaFileUrl.StartsWith(bucketPrefix, StringComparison.OrdinalIgnoreCase)
+                ? media.TransactionMediaFileUrl[bucketPrefix.Length..]
+                : media.TransactionMediaFileUrl.TrimStart('/');
+
+            media.TransactionMediaFileUrl = _storageService.GeneratePreSignedUrl(bucket, objectKey);
         }
     }
 }

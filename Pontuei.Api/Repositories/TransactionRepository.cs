@@ -197,7 +197,7 @@ public class TransactionRepository : BaseRepository, ITransactionRepository
         return Task.FromResult(transaction);
     }
 
-    public Task<Transaction> UpdateStatusAsync(Transaction transaction, TransactionStatus newStatus, decimal? actualReceivedPoints, string updatedBy)
+    public Task<Transaction> UpdateStatusAsync(Transaction transaction, TransactionStatus newStatus, decimal? actualReceivedPoints, DateOnly? statusEffectiveDate, string updatedBy)
     {
         if (newStatus != transaction.TransactionStatus)
         {
@@ -221,6 +221,12 @@ public class TransactionRepository : BaseRepository, ITransactionRepository
 
         transaction.UpdateUser = updatedBy;
         _dbContext.Entry(transaction).Property(t => t.UpdateUser).IsModified = true;
+
+        if (statusEffectiveDate.HasValue)
+        {
+            transaction.TransactionStatusUpdatedAt = statusEffectiveDate.Value;
+            _dbContext.Entry(transaction).Property(t => t.TransactionStatusUpdatedAt).IsModified = true;
+        }
 
         return Task.FromResult(transaction);
     }

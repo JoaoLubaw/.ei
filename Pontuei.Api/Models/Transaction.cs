@@ -72,7 +72,7 @@ public class Transaction : BaseEntity
     /// The actual number of loyalty points received from the transaction, which is a required field and indicates the final points awarded to the user after any adjustments or verifications.
     /// </summary>
     [Column("transaction_actual_received_points"), DataMember]
-    public decimal TransactionActualReceivedPoints { get; set; }
+    public decimal? TransactionActualReceivedPoints { get; set; }
 
 
     /// <summary>
@@ -104,7 +104,7 @@ public class Transaction : BaseEntity
     /// The date and time when the transaction status was last updated, which is an optional field and can be used to track changes in the transaction's approval or rejection process.
     /// </summary>
     [Column("transaction_status_updated_at"), DataMember]
-    public DateTime? TransactionStatusUpdatedAt { get; set; }
+    public DateOnly? TransactionStatusUpdatedAt { get; set; }
 
     /// <summary>
     /// Gets the deadline for the transaction receipt based on the purchase date and the allowed number of days for receipt.

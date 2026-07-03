@@ -10,14 +10,16 @@ using Pontuei.Shared.Dtos.Responses;
 namespace Pontuei.App.Views;
 
 /// <summary>
-/// Modo de operação da tela: onboarding (multi-seleção + persiste via API,
-/// navega pra home) ou filter (seleção única, não persiste nada, apenas
-/// devolve o programa escolhido pra quem chamou a tela).
+/// Modo de operação da tela:
+///   Onboarding – multi-seleção + persiste via API, navega pra home.
+///   Filter     – seleção única, não persiste, devolve o programa pro HistoryPage.
+///   Assign     – seleção única, não persiste, devolve o programa pro TransactionDetailPage.
 /// </summary>
 public enum ProgramSelectionMode
 {
     Onboarding,
-    Filter
+    Filter,
+    Assign
 }
 
 public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
@@ -25,15 +27,11 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
     // ── Serviços ──────────────────────────────────────────────────────────
     private readonly LoyaltyProgramsApiService _loyaltyProgramsApi;
 
-    // ── Modo / parâmetros de navegação ─────────────────────────────────── 
+    // ── Modo / parâmetros de navegação ────────────────────────────────────
     private ProgramSelectionMode _mode = ProgramSelectionMode.Onboarding;
     private int? _preSelectedProgramId;
 
     // ── Estado de seleção ─────────────────────────────────────────────────
-    // Ordem em que os itens foram selecionados (o mais antigo é removido
-    // primeiro ao estourar o limite). Não depende do Border visual — assim
-    // também funciona para pré-seleção vinda por navegação, antes de o
-    // CollectionView ter realizado os itens na tela.
     private readonly List<ProgramSelectItem> _selectionOrder = [];
     private bool _isOtherSelected;
 
@@ -51,8 +49,7 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
     }
     public bool IsNotLoading => !_isLoading;
 
-    // ── Textos contextuais (mudam conforme o modo) ───────────────────────
-    // Substitua as suas propriedades automáticas por estas:
+    // ── Textos contextuais ────────────────────────────────────────────────
 
     private string _headerEyebrow = "A gente precisa saber...";
     public string HeaderEyebrow
@@ -107,55 +104,51 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
     // PARÂMETROS DE NAVEGAÇÃO
     // ════════════════════════════════════════════════════════════════════════
 
-    /// <summary>
-    /// Recebe o modo ("Onboarding" | "Filter") e, no modo filtro, o programa
-    /// atualmente selecionado (para vir pré-marcado na grade). Chamado pelo
-    /// Shell ANTES de OnAppearing, então o LoadProgramsAsync já enxerga esse
-    /// estado quando roda.
-    /// </summary>
     public void ApplyQueryAttributes(IDictionary<string, object> query)
     {
-        // 1. Buscamos a chave ignorando maiúsculas/minúsculas para blindar o código
+        // 1. Modo
         var modeKey = query.Keys.FirstOrDefault(k => k.Equals("mode", StringComparison.OrdinalIgnoreCase));
         if (modeKey != null)
         {
             var modeValue = query[modeKey];
             if (modeValue is ProgramSelectionMode enumMode)
-            {
                 _mode = enumMode;
-            }
-            else if (modeValue?.ToString() is string modeStr && Enum.TryParse<ProgramSelectionMode>(modeStr, true, out var parsedMode))
-            {
+            else if (modeValue?.ToString() is string modeStr
+                     && Enum.TryParse<ProgramSelectionMode>(modeStr, true, out var parsedMode))
                 _mode = parsedMode;
-            }
         }
 
+        // 2. ID pré-selecionado
         var idKey = query.Keys.FirstOrDefault(k => k.Equals("selectedProgramId", StringComparison.OrdinalIgnoreCase));
         if (idKey != null)
         {
             var idValue = query[idKey];
             if (idValue is int id)
-            {
                 _preSelectedProgramId = id;
-            }
             else if (idValue?.ToString() is string idStr && int.TryParse(idStr, out int parsedId))
-            {
                 _preSelectedProgramId = parsedId;
-            }
         }
 
-        // 2. Ajustamos os textos dependendo do modo (Botão sempre como "Outro")
-        if (_mode == ProgramSelectionMode.Filter)
+        // 3. Textos conforme o modo
+        switch (_mode)
         {
-            HeaderEyebrow = "Filtrar histórico";
-            HeaderTitle = "Qual programa você quer visualizar?";
-            ContinueButtonText = "Aplicar filtro";
-        }
-        else
-        {
-            HeaderEyebrow = "A gente precisa saber...";
-            HeaderTitle = "Quais os seus principais sistemas de pontuação atualmente?";
-            ContinueButtonText = "Continuar";
+            case ProgramSelectionMode.Filter:
+                HeaderEyebrow = "Filtrar histórico";
+                HeaderTitle = "Qual programa você quer visualizar?";
+                ContinueButtonText = "Aplicar filtro";
+                break;
+
+            case ProgramSelectionMode.Assign:
+                HeaderEyebrow = "Selecionar programa";
+                HeaderTitle = "De qual programa é essa transação?";
+                ContinueButtonText = "Confirmar";
+                break;
+
+            default:
+                HeaderEyebrow = "A gente precisa saber...";
+                HeaderTitle = "Quais os seus principais sistemas de pontuação atualmente?";
+                ContinueButtonText = "Continuar";
+                break;
         }
 
         OtherOptionLabel = "Outro";
@@ -166,7 +159,7 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
     }
 
     // ════════════════════════════════════════════════════════════════════════
-    // LIFE CYCLE
+    // CICLO DE VIDA
     // ════════════════════════════════════════════════════════════════════════
 
     protected override async void OnAppearing()
@@ -188,9 +181,6 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
 
         try
         {
-            // Busca todos os programas ativos do catálogo (sem filtro de usuário).
-            // A API pagina de 100 em 100 — improvável passar disso no catálogo,
-            // mas se necessário implemente paginação incremental aqui.
             ApiResponse<GetLoyaltyProgramsResponseDto> response =
                 await _loyaltyProgramsApi.GetAllProgramsAsync(
                     new GetLoyaltyProgramsRequestDto
@@ -204,8 +194,6 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
             {
                 foreach (LoyaltyProgramDto program in programs)
                 {
-                    // Programas sem logo não entram na grade — evita células brancas.
-                    // O usuário pode usar a opção "Outro"/"Exibir todos" para esses casos.
                     if (string.IsNullOrWhiteSpace(program.LoyaltyProgramLogoUrl))
                         continue;
 
@@ -218,16 +206,10 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
 
                 ApplyPreSelection();
             }
-            else
-            {
-                System.Diagnostics.Debug.WriteLine(
-                    $"[ProgramSelectionPage] Falha ao carregar programas: {response.ErrorMessage}");
-            }
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine(
-                $"[ProgramSelectionPage] LoadProgramsAsync erro: {ex.Message}");
+            System.Diagnostics.Debug.WriteLine($"[ProgramSelectionPage] LoadProgramsAsync erro: {ex.Message}");
         }
         finally
         {
@@ -235,11 +217,6 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
         }
     }
 
-    /// <summary>
-    /// Aplica o estado inicial de seleção vindo da navegação: marca o programa
-    /// já selecionado (se houver) ou, no modo filtro sem programa nenhum
-    /// (equivale a "Todos"), marca a opção "Exibir todos".
-    /// </summary>
     private void ApplyPreSelection()
     {
         if (_preSelectedProgramId.HasValue)
@@ -255,7 +232,6 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
         }
         else if (_mode == ProgramSelectionMode.Filter)
         {
-            // Sem programa específico no filtro atual = "Exibir todos"
             SetOtherSelected(true);
         }
 
@@ -271,17 +247,15 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
         if (e.Parameter is not Border border) return;
         if (border.BindingContext is not ProgramSelectItem item) return;
 
-        // No modo filtro a seleção é única; no onboarding, respeita o limite normal.
-        int effectiveMax = _mode == ProgramSelectionMode.Filter ? 1 : AppConstants.MaxProgramSelection;
+        // Filter e Assign: seleção única
+        int effectiveMax = (_mode == ProgramSelectionMode.Filter || _mode == ProgramSelectionMode.Assign)
+            ? 1
+            : AppConstants.MaxProgramSelection;
 
         if (!item.IsSelected)
         {
-            // Selecionar um programa cancela a opção "Outro"/"Exibir todos"
             if (_isOtherSelected) SetOtherSelected(false);
 
-            // Atingiu o limite: desseleciona o(s) mais antigo(s).
-            // A cor da borda é controlada por DataTrigger (Border.Triggers no XAML),
-            // então só precisamos atualizar o IsSelected do modelo.
             while (_selectionOrder.Count >= effectiveMax)
             {
                 ProgramSelectItem oldest = _selectionOrder[0];
@@ -307,9 +281,7 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
     private void OnOtherTapped(object? sender, TappedEventArgs e)
     {
         if (_isOtherSelected)
-        {
             SetOtherSelected(false);
-        }
         else
         {
             ClearProgramSelections();
@@ -336,27 +308,34 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
 
     private void UpdateContinueButton()
     {
-        // No modo filtro, não selecionar nada é uma opção válida (= "Todos",
-        // sem filtro de programa no request), então o botão nunca fica travado.
-        ContinueButton.IsEnabled = _mode == ProgramSelectionMode.Filter
-            || _selectionOrder.Count > 0
-            || _isOtherSelected;
+        // Filter e Assign: qualquer estado é válido (sem seleção = sem filtro / "Outro")
+        ContinueButton.IsEnabled =
+            _mode == ProgramSelectionMode.Filter ||
+            _mode == ProgramSelectionMode.Assign ||
+            _selectionOrder.Count > 0 ||
+            _isOtherSelected;
     }
 
     // ════════════════════════════════════════════════════════════════════════
-    // SALVAR/DEVOLVER E NAVEGAR
+    // SALVAR / DEVOLVER E NAVEGAR
     // ════════════════════════════════════════════════════════════════════════
 
     private async void OnContinueClicked(object sender, EventArgs e)
     {
         ContinueButton.IsEnabled = false;
 
-        if (_mode == ProgramSelectionMode.Filter)
+        switch (_mode)
         {
-            await ApplyFilterSelectionAsync();
-            return;
+            case ProgramSelectionMode.Filter:
+                await ApplyFilterSelectionAsync();
+                return;
+
+            case ProgramSelectionMode.Assign:
+                await ApplyAssignSelectionAsync();
+                return;
         }
 
+        // ── Onboarding ──
         Guid? userId = AuthService.CurrentUserId;
 
         if (userId is not null && _selectionOrder.Count > 0)
@@ -378,29 +357,16 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
                 await _loyaltyProgramsApi.BulkUpdateUserProgramsAsync(userId.Value, bulkRequest);
 
             if (!result.IsSuccess)
-            {
-                // Falha não-bloqueante: o usuário chega na home e o dashboard
-                // tentará carregar. O guard não rodará novamente (MarkProgramCheckDone
-                // é chamado abaixo de qualquer forma para evitar loop).
                 System.Diagnostics.Debug.WriteLine(
                     $"[ProgramSelectionPage] BulkUpdate falhou: {result.ErrorMessage}");
-            }
         }
 
-        // Informa à HomePage que o guard não precisa repetir.
-        // Evita o loop: home → program-selection → home → program-selection
-        // caso a chamada acima falhe por algum motivo de rede.
         HomePage.MarkProgramCheckDone();
-
         await Shell.Current.GoToAsync("//home");
     }
 
     /// <summary>
-    /// Modo filtro: NÃO chama a API de bulk update (isso persistiria os
-    /// programas do usuário, o que não faz sentido pra um filtro de tela).
-    /// Apenas devolve o programa escolhido — ou "Todos" — pra quem navegou
-    /// pra cá, usando o padrão de retorno de valor do Shell (GoToAsync("..", params)
-    /// entrega os parâmetros via IQueryAttributable da página anterior).
+    /// Modo Filter: devolve o programa escolhido (ou "Todos") pro HistoryPage.
     /// </summary>
     private async Task ApplyFilterSelectionAsync()
     {
@@ -412,7 +378,7 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
         {
             resultParams["selectedProgramId"] = null!;
             resultParams["selectedProgramName"] = "Todos";
-            resultParams["selectedProgramLogo"] = string.Empty;
+            resultParams["selectedProgramLogoUrl"] = string.Empty; // <-- Corrigido aqui
             resultParams["selectedProgramPrimaryColor"] = string.Empty;
             resultParams["selectedProgramSecondaryColor"] = string.Empty;
         }
@@ -420,10 +386,36 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
         {
             resultParams["selectedProgramId"] = selected.Program.LoyaltyProgramId;
             resultParams["selectedProgramName"] = selected.Program.LoyaltyProgramName;
-            resultParams["selectedProgramLogo"] = selected.LogoUrl;
+            resultParams["selectedProgramLogoUrl"] = selected.LogoUrl; // <-- Corrigido aqui
             resultParams["selectedProgramPrimaryColor"] = selected.Program.LoyaltyProgramBrandPrimaryColor ?? string.Empty;
             resultParams["selectedProgramSecondaryColor"] = selected.Program.LoyaltyProgramBrandSecondaryColor ?? string.Empty;
         }
+
+        await Shell.Current.GoToAsync("..", resultParams);
+    }
+    /// <summary>
+    /// Modo Assign: devolve o programa escolhido pro TransactionDetailPage.
+    /// Usa as mesmas chaves de resultado do Filter para reaproveitar o
+    /// IQueryAttributable já existente na TransactionDetailPage.
+    /// </summary>
+    private async Task ApplyAssignSelectionAsync()
+    {
+        ProgramSelectItem? selected = _selectionOrder.Count > 0 ? _selectionOrder[0] : null;
+
+        if (selected is null || _isOtherSelected)
+        {
+            await Shell.Current.GoToAsync("..");
+            return;
+        }
+
+        var resultParams = new Dictionary<string, object>
+        {
+            ["selectedProgramId"] = selected.Program.LoyaltyProgramId,
+            ["selectedProgramName"] = selected.Program.LoyaltyProgramName,
+            ["selectedProgramLogoUrl"] = selected.LogoUrl, // <-- Corrigido aqui
+            ["selectedProgramPrimaryColor"] = selected.Program.LoyaltyProgramBrandPrimaryColor ?? string.Empty,
+            ["selectedProgramSecondaryColor"] = selected.Program.LoyaltyProgramBrandSecondaryColor ?? string.Empty,
+        };
 
         await Shell.Current.GoToAsync("..", resultParams);
     }

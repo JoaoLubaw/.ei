@@ -1,262 +1,388 @@
 using System.ComponentModel;
 using System.Globalization;
+using System.IO;
 using System.Runtime.CompilerServices;
+using CommunityToolkit.Maui.Alerts;
+using CommunityToolkit.Maui.Core;
+using CommunityToolkit.Maui.Extensions;
+using CommunityToolkit.Maui.Views;
+using Pontuei.App.Controls;
 using Pontuei.App.Services;
 using Pontuei.Shared.Dtos.Objects;
+using Pontuei.Shared.Dtos.Requests;
 using Pontuei.Shared.Dtos.Responses;
 using Pontuei.Shared.Enums;
 
 namespace Pontuei.App.Views;
 
-/// <summary>
-/// Modos de operacao da tela. 
-/// </summary>
-public enum TransactionDetailMode
-{
-    Create,   // Nova transacao -- formulario editavel + Cancelar/Salvar
-    View,     // Visualizacao -- campos somente-leitura + icones lixeira/lapis + botao Atualizar status
-    Edit      // Edicao -- formulario editavel (a partir do View) + Cancelar/Salvar
-}
+public enum TransactionDetailMode { Create, View, Edit }
 
-/// <summary>
-/// Recebe "transactionId" como query parameter via Shell navigation.
-/// Quando presente, abre a tela em modo View carregando os dados da transacao.
-/// Quando ausente (navegacao direta pelo FAB), abre em modo Create.
-/// </summary>
-[QueryProperty(nameof(TransactionIdParam), "transactionId")]
-[QueryProperty(nameof(SelectedProgramParam), "SelectedProgram")]
-public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged
+public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, IQueryAttributable
 {
-    // ── Modo atual ──────────────────────────────────────────────────────── 
+    private CancellationTokenSource? _holdCts;
+    private bool _isIncrementing;
+    private readonly TransactionApiService _transactionApi; // <-- Injetado via MauiProgram
+
     private TransactionDetailMode _mode;
-
-    // ── Dados do formulario ───────────────────────────────────────────────
     private string _description = string.Empty;
     private string _store = string.Empty;
     private decimal _totalValue;
     private DateOnly _purchaseDate = DateOnly.FromDateTime(DateTime.Today);
-    private DateOnly _receiptDate = DateOnly.FromDateTime(DateTime.Today.AddDays(1));
+    private DateOnly? _receiptDate = null; // FIX 1: null = user hasn't received items yet
     private int _deadlineDays = 30;
-    private short _pointsPerReal = 20;
+    private decimal _pointsPerReal = 1.0m;
+    private bool _isInternalUpdate = false;
     private DateOnly _statusDate = DateOnly.FromDateTime(DateTime.Today);
     private LoyaltyProgramDto? _selectedProgram;
-
-    // Id da transacao sendo visualizada/editada (null = criacao)
     private Guid? _transactionId;
+    // Guardamos o ID aqui quando vem por query param, e carregamos em OnAppearing
+    // onde podemos usar async/await com segurança (ApplyQueryAttributes é sync).
+    private Guid? _pendingTransactionId;
+    private int _estimatedPoints;
+    // A lista que guarda o estado dos até 6 arquivos
+    private List<MediaSlotModel> _mediaSlots = new();
 
-    // ── QueryProperty receiver ────────────────────────────────────────────
-    /// <summary>
-    /// Setado pelo Shell quando a rota e chamada com ?transactionId=...
-    /// Aceita Guid diretamente (quando passado via Dictionary) ou string (deep link).
-    /// </summary>
-    public string TransactionIdParam
-    {
-        set
-        {
-            if (Guid.TryParse(value, out var id) && id != Guid.Empty)
-            {
-                LoadTransactionById(id);
-            }
-        }
-    }
-
-    // ── INotifyPropertyChanged ────────────────────────────────────────────
     public new event PropertyChangedEventHandler? PropertyChanged;
-
     private void OnPropertyChanged([CallerMemberName] string? name = null)
         => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 
-    // ── Propriedades bindadas ─────────────────────────────────────────────
+    public string Description { get => _description; set { _description = value; OnPropertyChanged(); } }
+    public string Store { get => _store; set { _store = value; OnPropertyChanged(); } }
 
-    public string Description
-    {
-        get => _description;
-        set { _description = value; OnPropertyChanged(); }
-    }
+    private long _cents = 0;
+    private string _rawTotalValueInput = string.Empty;
 
-    public string Store
-    {
-        get => _store;
-        set { _store = value; OnPropertyChanged(); }
-    }
-
-    /// <summary>Valor exibido no campo, formatado como "R$ 1.000,56".</summary>
     public string FormattedTotalValue
     {
-        get => _totalValue == 0 ? string.Empty : _totalValue.ToString("C", CultureInfo.GetCultureInfo("pt-BR"));
+        get
+        {
+            // If the user is currently typing, show what they typed
+            if (!string.IsNullOrEmpty(_rawTotalValueInput))
+                return _rawTotalValueInput;
+
+            // Otherwise, show the formatted value
+            return _totalValue == 0 ? string.Empty : _totalValue.ToString("C", CultureInfo.GetCultureInfo("pt-BR"));
+        }
         set
         {
-            var clean = value
-                .Replace("R$", "")
-                .Replace(" ", "")
-                .Trim();
+        }
+    }
 
-            if (decimal.TryParse(clean, NumberStyles.Currency, CultureInfo.GetCultureInfo("pt-BR"), out var parsed))
+    // Add a new method to format the value when the user finishes editing
+    private void OnTotalValueUnfocused(object sender, FocusEventArgs e)
+    {
+        _rawTotalValueInput = string.Empty; // Clear raw input
+        OnPropertyChanged(nameof(FormattedTotalValue)); // Now format it!
+    }
+
+    public string FormattedPurchaseDate => _purchaseDate.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("pt-BR"));
+
+    // FIX: Propriedades dinâmicas para a 1ª Caixa (Esquerda)
+    public string FirstDateHeader => (_mode == TransactionDetailMode.View && _receiptDate.HasValue)
+        ? "RECEBIMENTO DE ITENS"
+        : "DATA DE COMPRA";
+
+    public string FormattedFirstDate => (_mode == TransactionDetailMode.View && _receiptDate.HasValue)
+        ? _receiptDate.Value.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("pt-BR"))
+        : FormattedPurchaseDate;
+
+    // FIX: Propriedades dinâmicas para a 2ª Caixa (Direita)
+    public string SecondDateHeader => (_mode == TransactionDetailMode.View && _receiptDate.HasValue)
+        ? "DATA ESPERADA DE PONTUAÇÃO"
+        : "RECEBIMENTO DE ITENS";
+
+    public string FormattedSecondDate
+    {
+        get
+        {
+            if (_mode == TransactionDetailMode.View && _receiptDate.HasValue)
             {
-                _totalValue = parsed;
-                OnPropertyChanged();
+                // Soma os dias de prazo à data de recebimento
+                return _receiptDate.Value.AddDays(_deadlineDays).ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("pt-BR"));
+            }
+            return _receiptDate?.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("pt-BR")) ?? "Não definido";
+        }
+    }
+
+    private void NotifyDateDisplayChanged()
+    {
+        OnPropertyChanged(nameof(FirstDateHeader));
+        OnPropertyChanged(nameof(FormattedFirstDate));
+        OnPropertyChanged(nameof(SecondDateHeader));
+        OnPropertyChanged(nameof(FormattedSecondDate));
+        OnPropertyChanged(nameof(ReceiptDateTextColor));
+        OnPropertyChanged(nameof(CanClearReceiptDate));
+    }
+
+    public Color ReceiptDateTextColor => Color.FromArgb(_receiptDate.HasValue ? "#1A1A1A" : "#BDBDBD");
+
+    public string FormattedStatusDate => _statusDate.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("pt-BR"));
+    public string DeadlineDaysDisplay => $"{_deadlineDays} dias";
+    public string PointsPerRealDisplay => $"{_pointsPerReal:F1}pts";
+    public bool IsReadOnly => _mode == TransactionDetailMode.View;
+    public bool IsEditable => !IsReadOnly;
+
+    // FIX 1: × clear button only visible in Create mode when a date was picked
+    public bool CanClearReceiptDate => _receiptDate.HasValue && _mode == TransactionDetailMode.Create;
+
+    public TransactionDetailPage(TransactionApiService transactionApi)
+    {
+        InitializeComponent();
+        _transactionApi = transactionApi;
+        BindingContext = this;
+        // Inicializa o Entry de pontuação com o valor default (não vem de binding)
+        PointsEntry.Text = _pointsPerReal.ToString("F1", CultureInfo.GetCultureInfo("pt-BR"));
+        SetMode(TransactionDetailMode.Create);
+    }
+
+    public void ApplyQueryAttributes(IDictionary<string, object> query)
+    {
+        // 1. Recebe a lista de volta da tela de Mídias
+        if (query.TryGetValue("updatedMediaSlots", out var slotsObj) && slotsObj is List<MediaSlotModel> updatedSlots)
+        {
+            _mediaSlots = updatedSlots;
+        }
+
+        // 2. Guarda o transactionId para carregar em OnAppearing (evita race condition:
+        //    ApplyQueryAttributes é chamado antes da página estar pronta para async)
+        if (query.TryGetValue("transactionId", out var idObj) && idObj != null)
+        {
+            if (Guid.TryParse(idObj.ToString(), out var id) && id != Guid.Empty)
+            {
+                _pendingTransactionId = id;
+            }
+        }
+
+        // 3. Recebeu programa da FAB na Home
+        if (query.TryGetValue("SelectedProgram", out var progObj) && progObj is LoyaltyProgramDto dto)
+        {
+            _selectedProgram = dto;
+            UpdateProgramPill();
+        }
+
+        // 4. Recebeu programa do Seletor
+        if (query.TryGetValue("selectedProgramId", out var pIdObj) && pIdObj != null)
+        {
+            if (int.TryParse(pIdObj.ToString(), out int pId))
+            {
+                string pName = query.TryGetValue("selectedProgramName", out var name) ? name?.ToString() ?? "Desconhecido" : "Desconhecido";
+
+                if (_selectedProgram == null) _selectedProgram = new LoyaltyProgramDto { LoyaltyProgramName = pName };
+                else _selectedProgram.LoyaltyProgramName = pName;
+
+                _selectedProgram.LoyaltyProgramId = pId;
+
+                if (query.TryGetValue("selectedProgramPrimaryColor", out var pColor)) _selectedProgram.LoyaltyProgramBrandPrimaryColor = pColor?.ToString() ?? "";
+                if (query.TryGetValue("selectedProgramSecondaryColor", out var sColor)) _selectedProgram.LoyaltyProgramBrandSecondaryColor = sColor?.ToString() ?? "";
+                // FIX 4: carry the logo URL from the selector so UpdateProgramPill can show it
+                if (query.TryGetValue("selectedProgramLogoUrl", out var logoUrl)) _selectedProgram.LoyaltyProgramLogoUrl = logoUrl?.ToString();
+
+                UpdateProgramPill();
+                ClearFieldError(ProgramSelectorBorder, ProgramError);
             }
         }
     }
 
-    public string FormattedPurchaseDate
-        => _purchaseDate.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("pt-BR"));
-
-    public string FormattedReceiptDate
-        => _receiptDate.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("pt-BR"));
-
-    public string FormattedStatusDate
-        => _statusDate.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("pt-BR"));
-
-    public string DeadlineDaysDisplay => $"{_deadlineDays} dias";
-
-    public string PointsPerRealDisplay => $"{_pointsPerReal}pts";
-
-    /// <summary>Quando true, campos de texto ficam somente-leitura (modo View).</summary>
-    public bool IsReadOnly => _mode == TransactionDetailMode.View;
-    public bool IsEditable => !IsReadOnly;
-
-    // ── Construtor: modo Criar ─────────────────────────────────────────────
-    public TransactionDetailPage()
-    {
-        InitializeComponent();
-        BindingContext = this;
-        SetMode(TransactionDetailMode.Create);
-
-        _selectedProgram = new LoyaltyProgramDto
-        {
-            LoyaltyProgramId = 3,
-            LoyaltyProgramName = "Livelo",
-            LoyaltyProgramBrandPrimaryColor = "#E4002B",
-            LoyaltyProgramBrandSecondaryColor = "#B8001F",
-            LoyaltyProgramIsActive = true
-        };
-        UpdateProgramPill();
-    }
-
-    // ── Construtor: modo Visualizar (chamada direta por codigo) ────────────
-    /// <summary>
-    /// Abre a tela no modo somente-leitura exibindo os dados de uma transacao existente.
-    /// </summary>
-    public TransactionDetailPage(TransactionDetailResponseDto dto) : this()
-    {
-        LoadFromDto(dto);
-        SetMode(TransactionDetailMode.View);
-    }
-
-    protected override void OnAppearing()
+    protected override async void OnAppearing()
     {
         base.OnAppearing();
-        BottomNav.SetActiveTab(Controls.BottomNavBar.NavTab.Details, animate: false);
-    }
+        await BottomNav.SetActiveTab(Controls.BottomNavBar.NavTab.Details, animate: false);
 
-    // ── Carrega por ID (chamado pelo QueryProperty) ────────────────────────
-    private void LoadTransactionById(Guid id)
-    {
-        _transactionId = id;
-
-        // TODO: substituir pelo servico real quando disponivel.
-        // Por ora carrega um mock para demonstrar o modo View.
-        var mockDto = new TransactionDetailResponseDto
+        // Carrega a transação da API aqui, onde async/await funciona corretamente.
+        // ApplyQueryAttributes (sync) apenas guardou o ID em _pendingTransactionId.
+        if (_pendingTransactionId.HasValue)
         {
-            TransactionId = id,
-            TransactionDescription = "Tv",
-            TransactionStore = "Casas Bahia",
-            TransactionTotalValue = 1000.56m,
-            TransactionPurchaseDate = new DateOnly(2026, 6, 19),
-            TransactionItemReceiptDate = new DateOnly(2026, 6, 19),
-            TransactionReceiptDeadlineDays = 30,
-            TransactionPointsPerReal = 20,
-            TransactionEstimatedPoints = 20011,
-            TransactionActualReceivedPoints = 0,
-            TransactionStatus = TransactionStatus.Pending,
-            Deadline = new DateOnly(2026, 7, 19),
-            IsOverdue = false,
-            LoyaltyProgram = new LoyaltyProgramDto
-            {
-                LoyaltyProgramId = 3,
-                LoyaltyProgramName = "Livelo",
-                LoyaltyProgramBrandPrimaryColor = "#E4002B",
-                LoyaltyProgramBrandSecondaryColor = "#B8001F",
-                LoyaltyProgramIsActive = true
-            }
-        };
-
-        LoadFromDto(mockDto);
-        SetMode(TransactionDetailMode.View);
+            var id = _pendingTransactionId.Value;
+            _pendingTransactionId = null; // limpa para não recarregar em OnAppearing futuro
+            await LoadTransactionFromApiAsync(id);
+        }
     }
 
-    // ── Logica de modo ─────────────────────────────────────────────────────
+    private async Task LoadTransactionFromApiAsync(Guid id)
+    {
+        var userId = AuthService.CurrentUserId;
+        if (userId == null) return;
+
+        // BATE NA API REAL PARA CARREGAR A TRANSAÇÃO!
+        var response = await _transactionApi.GetTransactionByIdAsync(userId.Value, id);
+        if (response.IsSuccess && response.Data != null)
+        {
+            LoadFromDto(response.Data);
+            SetMode(TransactionDetailMode.View);
+        }
+        else
+        {
+        }
+    }
 
     private void SetMode(TransactionDetailMode mode)
     {
         _mode = mode;
-
         bool isView = mode == TransactionDetailMode.View;
         bool isCreateOrEdit = mode is TransactionDetailMode.Create or TransactionDetailMode.Edit;
 
         PageTitleLabel.Text = mode switch
         {
-            TransactionDetailMode.Create => "Criar nova transacao",
-            TransactionDetailMode.View => "Detalhes de transacao",
-            TransactionDetailMode.Edit => "Editar transacao",
+            TransactionDetailMode.Create => "Criar nova transação",
+            TransactionDetailMode.View => "Detalhes de transação",
+            TransactionDetailMode.Edit => "Editar transação",
             _ => string.Empty
         };
 
         DeleteButton.IsVisible = isView;
         EditButton.IsVisible = isView;
 
-        ReceiptDateLabel.Text = isView ? "DATA DE RECEBIMENTO" : "RECEBIMENTO DE ITENS";
-
-        SetSteppersEnabled(!isView);
+        DeadlineStepperGrid.InputTransparent = isView;
+        PointsStepperGrid.InputTransparent = isView;
 
         UpdateStatusButton.IsVisible = isView;
         UpdateStatusPanel.IsVisible = false;
-
         SaveCancelButtons.IsVisible = isCreateOrEdit;
 
         OnPropertyChanged(nameof(IsReadOnly));
         OnPropertyChanged(nameof(IsEditable));
+        OnPropertyChanged(nameof(CanClearReceiptDate)); // FIX 1: re-evaluate when mode changes
+        NotifyDateDisplayChanged();
+
+        // FIX 2: update the action button label whenever View mode is entered
+        if (isView)
+            RefreshUpdateStatusButtonLabel();
     }
-
-    private void SetSteppersEnabled(bool enabled)
-    {
-        var deadlineGrid = DeadlineDaysLabel.Parent as Grid;
-        var pointsGrid = PointsPerRealLabel.Parent as Grid;
-
-        if (deadlineGrid != null) deadlineGrid.InputTransparent = !enabled;
-        if (pointsGrid != null) pointsGrid.InputTransparent = !enabled;
-    }
-
-    // ── Carrega dados do DTO ───────────────────────────────────────────────
 
     private void LoadFromDto(TransactionDetailResponseDto dto)
     {
         _transactionId = dto.TransactionId;
         Description = dto.TransactionDescription;
         Store = dto.TransactionStore;
-        _totalValue = dto.TransactionTotalValue;
         _purchaseDate = dto.TransactionPurchaseDate;
-        _receiptDate = dto.TransactionItemReceiptDate ?? dto.TransactionPurchaseDate;
+        // FIX 1: preserve null — don't fall back to purchase date
+        _receiptDate = dto.TransactionItemReceiptDate;
         _deadlineDays = dto.TransactionReceiptDeadlineDays;
         _pointsPerReal = dto.TransactionPointsPerReal;
         _selectedProgram = dto.LoyaltyProgram;
+        _totalValue = dto.TransactionTotalValue;
+        _cents = (long)(_totalValue * 100);
 
-        OnPropertyChanged(nameof(FormattedTotalValue));
+        _isInternalUpdate = true;
+        PointsEntry.Text = _pointsPerReal.ToString("F1", CultureInfo.GetCultureInfo("pt-BR"));
+        _isInternalUpdate = false;
+        _estimatedPoints = dto.TransactionEstimatedPoints;
+
+        // FIX 3: TotalValueEntry has no Text binding — populate it directly on the UI thread
+        Application.Current?.Dispatcher.Dispatch(() =>
+        {
+            TotalValueEntry.TextChanged -= OnTotalValueTextChanged;
+            TotalValueEntry.Text = _totalValue == 0
+                ? string.Empty
+                : _totalValue.ToString("C", CultureInfo.GetCultureInfo("pt-BR"));
+            TotalValueEntry.TextChanged += OnTotalValueTextChanged;
+        });
+
+        // Limpa e popula as mídias até o limite de 6, respeitando a ordem de exibição
+        _mediaSlots = dto.Medias
+            .OrderBy(m => m.TransactionMediaDisplayOrder)
+            .Take(6)
+            .Select(m => new MediaSlotModel
+            {
+                OriginalMediaId = m.TransactionMediaId,
+                RemoteUrl = m.TransactionMediaFileUrl,
+                FileType = m.TransactionMediaFileType,
+                FileName = Path.GetFileName(m.TransactionMediaFileUrl ?? string.Empty)
+            })
+            .ToList();
+
         OnPropertyChanged(nameof(FormattedPurchaseDate));
-        OnPropertyChanged(nameof(FormattedReceiptDate));
+        NotifyDateDisplayChanged();
+        OnPropertyChanged(nameof(ReceiptDateTextColor));  // FIX 1
+        OnPropertyChanged(nameof(CanClearReceiptDate));   // FIX 1
         OnPropertyChanged(nameof(DeadlineDaysDisplay));
         OnPropertyChanged(nameof(PointsPerRealDisplay));
         UpdateProgramPill();
+        RefreshUpdateStatusButtonLabel(); // FIX 2: label may depend on whether receipt date exists
     }
 
-    // ── Pilula do programa ─────────────────────────────────────────────────
+    // FIX 2: keeps the action button label in sync with whether items have been received
+    private void RefreshUpdateStatusButtonLabel()
+    {
+        UpdateStatusButtonLabel.Text = _receiptDate.HasValue
+            ? "Atualizar status"
+            : "Confirmar recebimento de itens";
+    }
+
+    // ── Hold-to-repeat para Pontuação ──────────────────────────────────────
+    // Cancela qualquer hold anterior e inicia um novo ciclo de repetição.
+    // Chamado tanto por OnPointsMinus quanto OnPointsPlus antes de aplicar o step.
+    private void StartHoldRepeat(bool incrementing)
+    {
+        _holdCts?.Cancel();
+        _holdCts?.Dispose();
+        _holdCts = new CancellationTokenSource();
+        _isIncrementing = incrementing;
+        _ = HoldRepeatLoopAsync(_holdCts.Token);
+    }
+
+    private async Task HoldRepeatLoopAsync(CancellationToken ct)
+    {
+        // Espera inicial antes de começar a repetir (sensação de "segurar")
+        await Task.Delay(400, ct).ConfigureAwait(false);
+
+        while (!ct.IsCancellationRequested)
+        {
+            MainThread.BeginInvokeOnMainThread(UpdatePoints);
+            await Task.Delay(120, ct).ConfigureAwait(false);
+        }
+    }
+
+    // Chamado quando o usuário levanta o dedo (ou o foco sai) — cancela o hold.
+    private void StopHoldRepeat()
+    {
+        _holdCts?.Cancel();
+        _holdCts?.Dispose();
+        _holdCts = null;
+    }
+
+    private void UpdatePoints()
+    {
+        decimal step = 0.1m;
+        if (_isIncrementing) _pointsPerReal = Math.Round(_pointsPerReal + step, 1);
+        else if (_pointsPerReal > 0.1m) _pointsPerReal = Math.Round(_pointsPerReal - step, 1);
+
+        PointsEntry.TextChanged -= OnPointsTextChanged;
+        PointsEntry.Text = _pointsPerReal.ToString("F1", CultureInfo.GetCultureInfo("pt-BR"));
+        PointsEntry.TextChanged += OnPointsTextChanged;
+    }
+
+    private void OnPointsUnfocused(object sender, FocusEventArgs e)
+    {
+        // Ao sair do campo, força o formato correto (F1)
+        if (decimal.TryParse(PointsEntry.Text.Replace(".", ","),
+                NumberStyles.Number,
+                CultureInfo.GetCultureInfo("pt-BR"),
+                out decimal val))
+        {
+            _pointsPerReal = val;
+        }
+        PointsEntry.TextChanged -= OnPointsTextChanged;
+        PointsEntry.Text = _pointsPerReal.ToString("F1", CultureInfo.GetCultureInfo("pt-BR"));
+        PointsEntry.TextChanged += OnPointsTextChanged;
+    }
 
     private void UpdateProgramPill()
     {
         if (_selectedProgram == null) return;
 
-        ProgramNameLabel.Text = _selectedProgram.LoyaltyProgramName;
+        string? resolvedLogoUrl = AppConstants.ResolveStorageUrl(_selectedProgram.LoyaltyProgramLogoUrl);
+
+        bool hasLogo = !string.IsNullOrWhiteSpace(resolvedLogoUrl)
+            && Uri.TryCreate(resolvedLogoUrl, UriKind.Absolute, out _);
+
+        ProgramLogoBorder.IsVisible = hasLogo;
+        ProgramNameLabel.IsVisible = !hasLogo;
+
+        if (hasLogo)
+            ProgramLogoImage.Source = ImageSource.FromUri(new Uri(resolvedLogoUrl!));
+        else
+            ProgramNameLabel.Text = _selectedProgram.LoyaltyProgramName;
 
         var primary = ParseColor(_selectedProgram.LoyaltyProgramBrandPrimaryColor, "#E4002B");
         var secondary = ParseColor(_selectedProgram.LoyaltyProgramBrandSecondaryColor, "#B8001F");
@@ -273,41 +399,48 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged
         catch { return Color.FromArgb(fallback); }
     }
 
-    // ── Handlers: steppers ────────────────────────────────────────────────
-
-    private void OnDeadlineMinus(object sender, TappedEventArgs e)
+    // ── Handlers Steppers ──────────────────────────────────────────────────
+    private void OnDeadlineMinus(object sender, TappedEventArgs e) { if (_deadlineDays > 1) { _deadlineDays--; OnPropertyChanged(nameof(DeadlineDaysDisplay)); } }
+    private void OnDeadlinePlus(object sender, TappedEventArgs e) { _deadlineDays++; OnPropertyChanged(nameof(DeadlineDaysDisplay)); }
+    // Pressed dispara no momento exato que o dedo toca — ideal para hold-to-repeat.
+    // O step imediato acontece aqui; o loop de repetição começa após 400ms de hold.
+    private void OnPointsMinusPressed(object sender, EventArgs e)
     {
-        if (_deadlineDays > 1) _deadlineDays--;
-        OnPropertyChanged(nameof(DeadlineDaysDisplay));
+        if (_pointsPerReal > 0.1m)
+        {
+            _pointsPerReal = Math.Round(_pointsPerReal - 0.1m, 1);
+            UpdatePointsEntry();
+        }
+        StartHoldRepeat(incrementing: false);
     }
 
-    private void OnDeadlinePlus(object sender, TappedEventArgs e)
+    private void OnPointsPlusPressed(object sender, EventArgs e)
     {
-        _deadlineDays++;
-        OnPropertyChanged(nameof(DeadlineDaysDisplay));
+        _pointsPerReal = Math.Round(_pointsPerReal + 0.1m, 1);
+        UpdatePointsEntry();
+        StartHoldRepeat(incrementing: true);
     }
 
-    private void OnPointsMinus(object sender, TappedEventArgs e)
+    // Released dispara quando o dedo levanta — cancela o loop de repetição.
+    private void OnPointsStepperReleased(object sender, EventArgs e) => StopHoldRepeat();
+
+    // Método auxiliar para atualizar o texto com segurança.
+    // Desinscreve o evento antes de mudar o texto para evitar que o Android
+    // dispare TextChanged de forma assíncrona depois que _isInternalUpdate já virou false.
+    private void UpdatePointsEntry()
     {
-        if (_pointsPerReal > 1) _pointsPerReal--;
-        OnPropertyChanged(nameof(PointsPerRealDisplay));
+        PointsEntry.TextChanged -= OnPointsTextChanged;
+        PointsEntry.Text = _pointsPerReal.ToString("F1", CultureInfo.GetCultureInfo("pt-BR"));
+        PointsEntry.TextChanged += OnPointsTextChanged;
     }
 
-    private void OnPointsPlus(object sender, TappedEventArgs e)
-    {
-        _pointsPerReal++;
-        OnPropertyChanged(nameof(PointsPerRealDisplay));
-    }
-
-    // ── Handlers: campos de data ───────────────────────────────────────────
-
+    // ── Pickers de Data com CalendarPopup ──────────────────────────────────
     private async void OnPickPurchaseDateTapped(object sender, TappedEventArgs e)
     {
         if (_mode == TransactionDetailMode.View) return;
-        var picked = await PickDateAsync(_purchaseDate);
-        if (picked.HasValue)
+        if (await PickDateAsync(_purchaseDate) is DateOnly picked)
         {
-            _purchaseDate = picked.Value;
+            _purchaseDate = picked;
             OnPropertyChanged(nameof(FormattedPurchaseDate));
         }
     }
@@ -315,92 +448,131 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged
     private async void OnPickReceiptDateTapped(object sender, TappedEventArgs e)
     {
         if (_mode == TransactionDetailMode.View) return;
-        var picked = await PickDateAsync(_receiptDate);
-        if (picked.HasValue)
+        // FIX 1: fall back to today when no date is set yet
+        DateOnly startDate = _receiptDate ?? DateOnly.FromDateTime(DateTime.Today);
+        if (await PickDateAsync(startDate) is DateOnly picked)
         {
-            _receiptDate = picked.Value;
-            OnPropertyChanged(nameof(FormattedReceiptDate));
+            _receiptDate = picked;
+            NotifyDateDisplayChanged();
+            OnPropertyChanged(nameof(ReceiptDateTextColor));
+            OnPropertyChanged(nameof(CanClearReceiptDate));
         }
+    }
+
+    // FIX 1: clears the receipt date back to null (only available in Create mode)
+    private void OnClearReceiptDateTapped(object sender, TappedEventArgs e)
+    {
+        _receiptDate = null;
+        NotifyDateDisplayChanged();
+        OnPropertyChanged(nameof(ReceiptDateTextColor));
+        OnPropertyChanged(nameof(CanClearReceiptDate));
     }
 
     private async void OnPickStatusDateTapped(object sender, TappedEventArgs e)
     {
-        var picked = await PickDateAsync(_statusDate);
-        if (picked.HasValue)
+        if (await PickDateAsync(_statusDate) is DateOnly picked)
         {
-            _statusDate = picked.Value;
+            _statusDate = picked;
             OnPropertyChanged(nameof(FormattedStatusDate));
         }
     }
 
     private async Task<DateOnly?> PickDateAsync(DateOnly current)
     {
-        var result = await DisplayPromptAsync(
-            "Data",
-            "Digite a data (dd/MM/yyyy):",
-            initialValue: current.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("pt-BR")),
-            keyboard: Keyboard.Numeric);
-
-        if (result == null) return null;
-
-        if (DateOnly.TryParseExact(result, "dd/MM/yyyy", CultureInfo.GetCultureInfo("pt-BR"),
-                DateTimeStyles.None, out var parsed))
-            return parsed;
-
-        await DisplayAlert("Formato invalido", "Use o formato dd/MM/yyyy.", "OK");
+        var popup = new CalendarPopup(current);
+        var popupResult = await this.ShowPopupAsync<object>(popup);
+        if (popupResult?.Result is DateOnly pickedDate) return pickedDate;
         return null;
     }
 
-    // ── Handler: valor total ──────────────────────────────────────────────
-
     private void OnTotalValueTextChanged(object sender, TextChangedEventArgs e)
     {
-        // Mascara de moeda -- integrar com biblioteca em producao
-    }
+        if (sender is not Entry entry) return;
 
-    // ── Handler: troca de programa ─────────────────────────────────────────
+        // Desliga o evento para evitar recursão
+        entry.TextChanged -= OnTotalValueTextChanged;
+
+        ClearFieldError(TotalValueBorder, TotalValueError);
+
+        try
+        {
+            string newText = e.NewTextValue ?? "";
+
+            // Remove tudo que não for dígito
+            string digitsOnly = new string(newText.Where(char.IsDigit).ToArray());
+
+            // Se o usuário apagou tudo
+            if (string.IsNullOrEmpty(digitsOnly))
+            {
+                _cents = 0;
+                _totalValue = 0;
+                entry.Text = string.Empty;
+            }
+            else
+            {
+                // Se o usuário digitou algo, converte para Long para tratar como centavos
+                if (long.TryParse(digitsOnly, out long parsedValue))
+                {
+                    // Se a string ficou maior (digitação) ou menor (apagando)
+                    // Se o usuário digitou um número, nós atualizamos o valor em centavos
+                    // A lógica abaixo trata o fluxo de digitação "da direita para a esquerda"
+                    if (digitsOnly.Length > 0)
+                    {
+                        _cents = parsedValue;
+                        _totalValue = _cents / 100m;
+                    }
+                }
+
+                // Formata o valor atual como moeda (R$ 1.234,56)
+                string formatted = _totalValue.ToString("C", CultureInfo.GetCultureInfo("pt-BR"));
+
+                // Dispatch para evitar o erro de Android (Spannable)
+                Application.Current?.Dispatcher.Dispatch(() =>
+                {
+                    entry.Text = formatted;
+                    entry.CursorPosition = formatted.Length;
+                });
+            }
+        }
+        finally
+        {
+            // Religamos o evento
+            entry.TextChanged += OnTotalValueTextChanged;
+        }
+    }
 
     private async void OnChangeProgramTapped(object sender, TappedEventArgs e)
     {
         if (_mode == TransactionDetailMode.View) return;
 
-        var navParams = new Dictionary<string, object>();
-        if (_selectedProgram != null)
-        {
-            navParams.Add("currentProgramId", _selectedProgram.LoyaltyProgramId);
-        }
+        var navParams = new Dictionary<string, object> { { "mode", ProgramSelectionMode.Assign } };
+        if (_selectedProgram != null) navParams.Add("selectedProgramId", _selectedProgram.LoyaltyProgramId);
 
-        // Abre a tela de escolha!
-        await Shell.Current.GoToAsync("change-program", navParams);
+        await Shell.Current.GoToAsync("program-selection", navParams);
     }
-
-    // ── Handler: midia ─────────────────────────────────────────────────────
 
     private async void OnMediaTapped(object sender, TappedEventArgs e)
     {
-        // Criamos um dicionário para avisar a próxima tela se ela é Somente Leitura
+        // Envia a lista pro usuário gerenciar (até 6 fotos/pdfs)
         var navParams = new Dictionary<string, object>
-    {
-        { "isReadOnly", _mode == TransactionDetailMode.View }
-    };
-
+        {
+            { "isReadOnly", _mode == TransactionDetailMode.View },
+            { "mediaSlots", _mediaSlots }
+        };
         await Shell.Current.GoToAsync("transaction-media", navParams);
     }
 
-    // ── Handler: icones lixeira / lapis ───────────────────────────────────
-
     private async void OnDeleteTapped(object sender, TappedEventArgs e)
     {
-        bool confirm = await DisplayAlert(
-            "Excluir transacao",
-            "Tem certeza que deseja excluir esta transacao? Essa acao nao pode ser desfeita.",
-            "Excluir",
-            "Cancelar");
-
+        bool confirm = await DisplayAlert("Excluir", "Tem certeza que deseja excluir esta transação?", "Excluir", "Cancelar");
         if (!confirm) return;
 
-        // TODO: chamar servico de exclusao com _transactionId
-        await DisplayAlert("Excluido", "Transacao excluida com sucesso.", "OK");
+        var userId = AuthService.CurrentUserId;
+        if (userId.HasValue && _transactionId.HasValue)
+        {
+            await _transactionApi.DeleteTransactionAsync(userId.Value, _transactionId.Value);
+        }
+
         await Shell.Current.GoToAsync("..");
     }
 
@@ -410,97 +582,339 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged
         SetMode(TransactionDetailMode.Edit);
     }
 
-    // ── Handler: Atualizar status ──────────────────────────────────────────
-
-    private void OnUpdateStatusTapped(object sender, TappedEventArgs e)
+    private async void OnUpdateStatusTapped(object sender, TappedEventArgs e)
     {
-        bool willOpen = !UpdateStatusPanel.IsVisible;
-        UpdateStatusPanel.IsVisible = willOpen;
-        UpdateStatusButton.IsVisible = !willOpen;
+        // Se ainda não tem data de recebimento, força a escolha primeiro
+        if (!_receiptDate.HasValue)
+        {
+            bool success = await OnConfirmItemReceiptAsync();
+            if (!success) return;
+        }
+
+        // Preenche o campo com os pontos esperados por padrão
+        ActualPointsEntry.Text = _estimatedPoints.ToString(); // <-- ADICIONE AQUI
+
+        UpdateStatusPanel.IsVisible = true;
+        UpdateStatusButton.IsVisible = false;
+    }
+
+    // FIX 2: sets the item receipt date via the edit endpoint, then switches the button to "Atualizar status"
+    private async Task<bool> OnConfirmItemReceiptAsync()
+    {
+        DateOnly? picked = await PickDateAsync(DateOnly.FromDateTime(DateTime.Today));
+        if (picked == null) return false;
+
+        var userId = AuthService.CurrentUserId;
+        if (userId == null || !_transactionId.HasValue) return false;
+
+        var req = new UpdateTransactionRequestDto { TransactionItemReceiptDate = picked };
+        var res = await _transactionApi.UpdateTransactionAsync(userId.Value, _transactionId.Value, req);
+
+        if (!res.IsSuccess)
+        {
+            await Toast.Make(res.ErrorMessage ?? "Erro ao salvar recebimento.", ToastDuration.Short).Show();
+            return false;
+        }
+
+        _receiptDate = picked;
+        NotifyDateDisplayChanged();
+        OnPropertyChanged(nameof(ReceiptDateTextColor));
+        OnPropertyChanged(nameof(CanClearReceiptDate));
+        RefreshUpdateStatusButtonLabel();
+
+        return true;
     }
 
     private async void OnContestedTapped(object sender, TappedEventArgs e)
     {
-        // TODO: chamar servico com TransactionStatus.Contested e _statusDate
-        await DisplayAlert("Status atualizado", $"Transacao marcada como Contestada em {FormattedStatusDate}.", "OK");
-        UpdateStatusPanel.IsVisible = false;
-        UpdateStatusButton.IsVisible = true;
+        var userId = AuthService.CurrentUserId;
+        if (userId == null || !_transactionId.HasValue) return;
+
+        var req = new UpdateTransactionStatusRequestDto
+        {
+            TransactionStatus = TransactionStatus.Disputed,
+            TransactionStatusEffectiveDate = _statusDate
+        };
+
+        var res = await _transactionApi.UpdateTransactionStatusAsync(userId.Value, _transactionId.Value, req);
+
+        if (res.IsSuccess)
+        {
+            // SUCESSO: Agora sim fechamos o painel
+            UpdateStatusPanel.IsVisible = false;
+            UpdateStatusButton.IsVisible = true;
+
+            await Toast.Make("Transação marcada como contestada.", ToastDuration.Short).Show();
+            await LoadTransactionFromApiAsync(_transactionId.Value);
+        }
+        else
+        {
+            // ERRO: O painel continua ABERTO para você corrigir/ver os dados
+            string errorMsg = !string.IsNullOrWhiteSpace(res.ErrorMessage)
+                ? res.ErrorMessage
+                : "Erro 400 (Bad Request): Verifique os dados.";
+
+            await Toast.Make(errorMsg, ToastDuration.Long, 14).Show();
+        }
+
+        await Shell.Current.GoToAsync("//home");
     }
 
     private async void OnReceivedTapped(object sender, TappedEventArgs e)
     {
-        // TODO: chamar servico com TransactionStatus.Received e _statusDate
-        await DisplayAlert("Status atualizado", $"Transacao marcada como Recebida em {FormattedStatusDate}.", "OK");
+        var userId = AuthService.CurrentUserId;
+        if (userId == null || !_transactionId.HasValue) return;
+
+        // Captura os pontos editados (limpando qualquer formatação estranha que quebre o Parse)
+        decimal? actualPoints = null;
+        if (!string.IsNullOrWhiteSpace(ActualPointsEntry.Text))
+        {
+            // Troca vírgulas por pontos ou vice-versa de forma segura para decimais
+            if (decimal.TryParse(ActualPointsEntry.Text.Replace(".", ","),
+                    NumberStyles.Any,
+                    CultureInfo.GetCultureInfo("pt-BR"),
+                    out decimal parsed))
+            {
+                actualPoints = parsed;
+            }
+        }
+
+        var req = new UpdateTransactionStatusRequestDto
+        {
+            TransactionStatus = TransactionStatus.Received,
+            TransactionStatusEffectiveDate = _statusDate,
+            TransactionActualReceivedPoints = actualPoints
+        };
+
+        var res = await _transactionApi.UpdateTransactionStatusAsync(userId.Value, _transactionId.Value, req);
+
+        if (res.IsSuccess)
+        {
+            // SUCESSO: Agora sim fechamos o painel
+            UpdateStatusPanel.IsVisible = false;
+            UpdateStatusButton.IsVisible = true;
+
+            await Toast.Make("Pontos recebidos com sucesso!", ToastDuration.Short).Show();
+            await LoadTransactionFromApiAsync(_transactionId.Value);
+
+        }
+        else
+        {
+            // ERRO: O painel continua ABERTO para você corrigir/ver os dados
+            string errorMsg = !string.IsNullOrWhiteSpace(res.ErrorMessage)
+                ? res.ErrorMessage
+                : "Erro 400 (Bad Request): Verifique os dados.";
+
+            await Toast.Make(errorMsg, ToastDuration.Long, 14).Show();
+        }
+
+        await Shell.Current.GoToAsync("//home");
+    }
+
+    private void OnCancelStatusUpdateTapped(object sender, TappedEventArgs e)
+    {
         UpdateStatusPanel.IsVisible = false;
         UpdateStatusButton.IsVisible = true;
     }
 
-    public LoyaltyProgramDto SelectedProgramParam
-    {
-        set
-        {
-            if (value != null)
-            {
-                _selectedProgram = value;
-                UpdateProgramPill();
-            }
-        }
-    }
-
-    // ── Handlers: Cancelar / Salvar ────────────────────────────────────────
-
     private async void OnCancelTapped(object sender, TappedEventArgs e)
     {
-        if (_mode == TransactionDetailMode.Edit)
-        {
-            SetMode(TransactionDetailMode.View);
-            return;
-        }
+        if (_mode == TransactionDetailMode.Edit) { SetMode(TransactionDetailMode.View); return; }
         await Shell.Current.GoToAsync("..");
+    }
+
+    private void OnPointsTextChanged(object sender, TextChangedEventArgs e)
+    {
+        // Se a mudança foi feita pelo código (botão +/-), ignora
+        if (_isInternalUpdate) return;
+
+        if (sender is not Entry) return;
+
+        string text = e.NewTextValue?.Replace(".", ",") ?? "";
+
+        // Sempre parseia com pt-BR para que "1,0" → 1.0 e nunca 10
+        if (decimal.TryParse(text,
+                NumberStyles.Number,
+                CultureInfo.GetCultureInfo("pt-BR"),
+                out decimal parsed))
+        {
+            _pointsPerReal = parsed;
+        }
     }
 
     private async void OnSaveTapped(object sender, TappedEventArgs e)
     {
         if (!Validate()) return;
+        var userId = AuthService.CurrentUserId;
+        if (userId == null) return;
 
-        if (_mode == TransactionDetailMode.Create)
+        try
         {
-            // TODO: chamar servico de criacao
-            await DisplayAlert("Sucesso", "Transacao criada com sucesso!", "OK");
+            Guid currentTxId;
+
+            // 1. SALVAR TRANSAÇÃO NA API
+            if (_mode == TransactionDetailMode.Create)
+            {
+                var req = new CreateTransactionRequestDto
+                {
+                    TransactionDescription = Description,
+                    TransactionStore = Store,
+                    TransactionTotalValue = _totalValue,
+                    TransactionPurchaseDate = _purchaseDate,
+                    TransactionItemReceiptDate = _receiptDate, // FIX 1: null when not yet received
+                    TransactionReceiptDeadlineDays = (short)_deadlineDays,
+                    TransactionPointsPerReal = _pointsPerReal,
+                    LoyaltyProgramId = _selectedProgram!.LoyaltyProgramId
+                };
+
+                var res = await _transactionApi.CreateTransactionAsync(userId.Value, req);
+                if (!res.IsSuccess || res.Data == null) { }
+
+                currentTxId = res.Data.TransactionId;
+                _transactionId = currentTxId;
+            }
+            else if (_mode == TransactionDetailMode.Edit)
+            {
+                currentTxId = _transactionId!.Value;
+                var req = new UpdateTransactionRequestDto
+                {
+                    TransactionDescription = Description,
+                    TransactionStore = Store,
+                    TransactionTotalValue = _totalValue,
+                    TransactionPurchaseDate = _purchaseDate,
+                    TransactionItemReceiptDate = _receiptDate,
+                    TransactionReceiptDeadlineDays = (short)_deadlineDays,
+                    TransactionPointsPerReal = _pointsPerReal,
+                    LoyaltyProgramId = _selectedProgram!.LoyaltyProgramId
+                };
+
+                var res = await _transactionApi.UpdateTransactionAsync(userId.Value, currentTxId, req);
+                if (!res.IsSuccess) { }
+            }
+            else return;
+
+            // 2. SINCRONIZAR MÍDIAS NA API via Bulk Replace
+            // Só envia se o usuário tocou em alguma coisa (adicionou ou removeu arquivo)
+            bool hasMediaChanges = _mediaSlots.Any(s => s.IsDeleted || !string.IsNullOrEmpty(s.LocalPath));
+
+            if (hasMediaChanges)
+            {
+                // Monta a lista com apenas os arquivos locais novos (não deletados)
+                var streams = new List<Stream>();
+                var filesToUpload = new List<(Stream stream, string fileName, string contentType)>();
+
+                foreach (var slot in _mediaSlots.Where(s => !s.IsDeleted && !string.IsNullOrEmpty(s.LocalPath)))
+                {
+                    if (!File.Exists(slot.LocalPath!)) continue;
+
+                    var stream = File.OpenRead(slot.LocalPath!);
+                    streams.Add(stream); // guardamos para fechar depois
+
+                    string ext = Path.GetExtension(slot.LocalPath).ToLower();
+                    string mime = ext == ".pdf" ? "application/pdf"
+                                : ext == ".png" ? "image/png"
+                                : "image/jpeg";
+
+                    filesToUpload.Add((stream, Path.GetFileName(slot.LocalPath!), mime));
+                }
+
+                try
+                {
+                    var mediaRes = await _transactionApi.BulkReplaceMediaAsync(userId.Value, currentTxId, filesToUpload);
+
+                    if (!mediaRes.IsSuccess)
+                    {
+                        await Toast.Make(
+                            "Transação salva, mas ocorreu um erro ao sincronizar as mídias.",
+                            ToastDuration.Long, 14).Show();
+                    }
+                }
+                finally
+                {
+                    // Garante que todos os streams são fechados mesmo em caso de erro
+                    foreach (var s in streams) s.Dispose();
+                }
+            }
+
             await Shell.Current.GoToAsync("..");
         }
-        else if (_mode == TransactionDetailMode.Edit)
+        catch (Exception ex)
         {
-            // TODO: chamar servico de atualizacao com _transactionId
-            await DisplayAlert("Sucesso", "Transacao atualizada com sucesso!", "OK");
-            SetMode(TransactionDetailMode.View);
         }
     }
 
-    // ── Validacao basica ───────────────────────────────────────────────────
-
     private bool Validate()
     {
+        bool isValid = true;
+        ClearAllErrors();
+
         if (string.IsNullOrWhiteSpace(Description))
         {
-            DisplayAlert("Campo obrigatorio", "Preencha a descricao do item comprado.", "OK");
-            return false;
+            ShowFieldError(DescriptionBorder, DescriptionError, "Preencha a descrição.");
+            isValid = false;
         }
+
         if (string.IsNullOrWhiteSpace(Store))
         {
-            DisplayAlert("Campo obrigatorio", "Preencha o lugar de compra.", "OK");
-            return false;
+            ShowFieldError(StoreBorder, StoreError, "Preencha o lugar de compra.");
+            isValid = false;
         }
+
         if (_totalValue <= 0)
         {
-            DisplayAlert("Valor invalido", "Informe um valor total maior que zero.", "OK");
-            return false;
+            ShowFieldError(TotalValueBorder, TotalValueError, "Valor total deve ser maior que zero.");
+            isValid = false;
         }
+
         if (_selectedProgram == null)
         {
-            DisplayAlert("Campo obrigatorio", "Selecione um programa de pontuacao.", "OK");
-            return false;
+            ShowFieldError(ProgramSelectorBorder, ProgramError, "Selecione um programa.");
+            isValid = false;
         }
-        return true;
+
+        return isValid;
+    }
+
+    private static void ShowFieldError(Border? fieldBorder, Label? errorLabel, string message)
+    {
+        if (fieldBorder is not null)
+        {
+            fieldBorder.Stroke = Color.FromArgb("#E53935");
+            fieldBorder.StrokeThickness = 1.5;
+        }
+
+        if (errorLabel is not null)
+        {
+            errorLabel.Text = message;
+            errorLabel.IsVisible = true;
+        }
+    }
+
+    private static void ClearFieldError(Border? fieldBorder, Label? errorLabel)
+    {
+        if (fieldBorder is not null)
+        {
+            fieldBorder.Stroke = Colors.Transparent;
+            fieldBorder.StrokeThickness = 0;
+        }
+
+        if (errorLabel is not null)
+            errorLabel.IsVisible = false;
+    }
+
+    private void ClearAllErrors()
+    {
+        ClearFieldError(DescriptionBorder, DescriptionError);
+        ClearFieldError(StoreBorder, StoreError);
+        ClearFieldError(TotalValueBorder, TotalValueError);
+        ClearFieldError(ProgramSelectorBorder, ProgramError);
+    }
+
+    private void OnFieldTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (sender == DescriptionEntry)
+            ClearFieldError(DescriptionBorder, DescriptionError);
+        else if (sender == StoreEntry)
+            ClearFieldError(StoreBorder, StoreError);
     }
 }

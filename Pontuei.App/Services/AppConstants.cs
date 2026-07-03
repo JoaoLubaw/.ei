@@ -9,10 +9,19 @@ public static class AppConstants
         if (string.IsNullOrWhiteSpace(path))
             return string.Empty;
 
-        if (path.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
-            || path.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-            return path;
+        string finalUrl = path;
 
-        return $"{AppConfig.StorageBaseUrl.TrimEnd('/')}/{path.TrimStart('/')}";
+        if (!path.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            && !path.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            finalUrl = $"{AppConfig.StorageBaseUrl.TrimEnd('/')}/{path.TrimStart('/')}";
+        }
+
+        if (finalUrl.Contains("192.168.") && finalUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            finalUrl = "http://" + finalUrl.Substring(8);
+        }
+
+        return finalUrl;
     }
 }

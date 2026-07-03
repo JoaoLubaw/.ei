@@ -141,7 +141,7 @@ public class UpdateTransactionRequestDto
     /// Updated points-per-real rate. Optional.
     /// </summary>
     [JsonPropertyName("transactionPointsPerReal")]
-    public short? TransactionPointsPerReal { get; set; }
+    public decimal? TransactionPointsPerReal { get; set; }
 
     /// <summary>
     /// Updated loyalty program selection.
@@ -166,6 +166,12 @@ public class UpdateTransactionStatusRequestDto
     /// </summary>
     [JsonPropertyName("transactionStatus")]
     public required TransactionStatus TransactionStatus { get; set; }
+
+    /// <summary>
+    /// The date the new status takes effect. Optional, defaults to today.
+    /// </summary>
+    [JsonPropertyName("transactionStatusEffectiveDate")]
+    public DateOnly? TransactionStatusEffectiveDate { get; set; }
 
     /// <summary>
     /// Actual number of points received, required when status is <c>Received</c>.

@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using FirebaseAdmin;
 using Google.Apis.Auth.OAuth2;
@@ -26,16 +27,6 @@ Console.Out.Flush();
 
 try
 {
-    Console.WriteLine("=== TRY BLOCK ===");
-    Console.Out.Flush();
-
-    Log.Information("Iniciando a API do Pontuei...");
-
-    Console.WriteLine("=== FIREBASE INIT ===");
-    Console.Out.Flush();
-
-    Log.Information("Iniciando a API do Pontuei...");
-
     // =========================================================
     // FIREBASE ADMIN SDK
     // Used for sending push notifications via FCM (Firebase Cloud Messaging)
@@ -78,6 +69,8 @@ try
     {
         options.Configuration = builder.Configuration.GetConnectionString("Redis");
     });
+
+    Pontuei.Api.Common.MapsterConfig.RegisterMappings();
 
     // =========================================================
     // AUTHENTICATION — JWT Bearer
@@ -201,7 +194,12 @@ try
     // =========================================================
     // CONTROLLERS + SWAGGER
     // =========================================================
-    builder.Services.AddControllers();
+    builder.Services.AddControllers()
+        .AddJsonOptions(options =>
+        {
+            options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+        })
+    ;
     builder.Services.AddEndpointsApiExplorer();
     builder.Services.AddSwaggerGen(options =>
     {

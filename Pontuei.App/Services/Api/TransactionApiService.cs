@@ -79,6 +79,15 @@ public class TransactionApiService
         => _api.PatchAsync<TransactionDetailResponseDto>($"users/{userId}/transactions/{transactionId}", request);
 
     /// <summary>
+    /// Updates the status of a transaction (e.g., marking it as received or contested). Returns the updated transaction details.
+    /// </summary>
+    public Task<ApiResponse<TransactionDetailResponseDto>> UpdateTransactionStatusAsync(
+        Guid userId,
+        Guid transactionId,
+        UpdateTransactionStatusRequestDto request)
+        => _api.PatchAsync<TransactionDetailResponseDto>($"users/{userId}/transactions/{transactionId}/status", request);
+
+    /// <summary>
     /// Deletes a transaction and its associated media.
     /// </summary>
     public Task<ApiResponse<TransactionDetailResponseDto>> DeleteTransactionAsync(

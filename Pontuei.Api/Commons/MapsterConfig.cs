@@ -14,8 +14,12 @@ public static class MapsterConfig
         TypeAdapterConfig<TransactionMedia, TransactionMediaDto>.NewConfig();
         TypeAdapterConfig<User, UserDto>.NewConfig();
         TypeAdapterConfig<LoyaltyProgram, LoyaltyProgramDto>.NewConfig();
+
         TypeAdapterConfig<UserLoyaltyProgram, UserLoyaltyProgramDto>.NewConfig()
         .Map(dest => dest.LoyaltyProgram, src => src.LoyaltyProgram.Adapt<LoyaltyProgramDto>());
+
+        TypeAdapterConfig<Transaction, TransactionDetailResponseDto>.NewConfig()
+            .Map(dest => dest.Medias, src => src.TransactionMedias);
 
         TypeAdapterConfig.GlobalSettings.Default.MaxDepth(10);
         TypeAdapterConfig.GlobalSettings.Default.PreserveReference(true);

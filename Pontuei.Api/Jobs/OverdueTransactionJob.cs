@@ -105,7 +105,7 @@ public class OverdueTransactionJob : IOverdueTransactionJob
 
         // 1. Atualiza status para Late
         transaction.TransactionStatus = TransactionStatus.Late;
-        transaction.TransactionStatusUpdatedAt = DateTime.UtcNow;
+        transaction.TransactionStatusUpdatedAt = DateOnly.FromDateTime(DateTime.UtcNow);
         transaction.UpdateTime = DateTime.UtcNow;
         transaction.UpdateUser = JobUser;
 

@@ -211,6 +211,7 @@ public partial class HomePage : BasePage, INotifyPropertyChanged
 
     private void UpdateSelectedCard(DashboardCardItem card)
     {
+        BottomNav.CurrentProgram = card.LoyaltyProgram;
         ExpectedCountLabel.Text = "Transações esperadas:";
 
         if (card.IsOthersCard && card.Groups.Count > 0)
@@ -318,6 +319,7 @@ public sealed class DashboardTransactionGroup
 
 public sealed class DashboardCardItem : INotifyPropertyChanged
 {
+    public LoyaltyProgramDto? LoyaltyProgram { get; init; }
     public required string ProgramName { get; init; }
     public required string LogoUrl { get; init; }
     public required Color PrimaryColor { get; init; }
@@ -358,6 +360,7 @@ public sealed class DashboardCardItem : INotifyPropertyChanged
         LoyaltyProgramDto p = card.LoyaltyProgram;
         return new DashboardCardItem
         {
+            LoyaltyProgram = p,
             ProgramName = p.LoyaltyProgramName,
             LogoUrl = AppConstants.ResolveStorageUrl(p.LoyaltyProgramLogoUrl),
             PrimaryColor = ParseColor(p.LoyaltyProgramBrandPrimaryColor, "#3A6B4A"),
@@ -387,6 +390,7 @@ public sealed class DashboardCardItem : INotifyPropertyChanged
 
         return new DashboardCardItem
         {
+            LoyaltyProgram = null,
             ProgramName = "Outros",
             LogoUrl = string.Empty,
             PrimaryColor = Color.FromArgb("#6B6B6B"),

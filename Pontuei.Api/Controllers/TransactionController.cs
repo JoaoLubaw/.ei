@@ -177,7 +177,7 @@ public class TransactionController : PontueiControllerBase
     [ProducesResponseType(StatusCodes.Status403Forbidden, Type = typeof(ErrorApiResult))]
     [ProducesResponseType(StatusCodes.Status404NotFound, Type = typeof(ErrorApiResult))]
     [ProducesResponseType(StatusCodes.Status409Conflict, Type = typeof(ErrorApiResult))]
-    [HttpPut("transactions/{transactionId:guid}")]
+    [HttpPatch("transactions/{transactionId:guid}")]
     public async Task<ActionResult<TransactionDetailResponseDto>> UpdateTransaction(
         [FromRoute] Guid userId,
         [FromRoute] Guid transactionId,
