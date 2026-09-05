@@ -109,7 +109,7 @@ public partial class HistoryPage : BasePage, INotifyPropertyChanged, IQueryAttri
             : null;
 
         string name = nameObj as string ?? "Todos";
-        string logo = query.TryGetValue("selectedProgramLogo", out var logoObj) ? logoObj as string ?? string.Empty : string.Empty;
+        string logo = query.TryGetValue("selectedProgramLogoUrl", out var logoObj) ? logoObj as string ?? string.Empty : string.Empty;
         string primaryColor = query.TryGetValue("selectedProgramPrimaryColor", out var primaryObj) ? primaryObj as string ?? string.Empty : string.Empty;
         string secondaryColor = query.TryGetValue("selectedProgramSecondaryColor", out var secondaryObj) ? secondaryObj as string ?? string.Empty : string.Empty;
 

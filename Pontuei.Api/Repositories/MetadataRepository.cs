@@ -18,6 +18,6 @@ public class MetadataRepository : BaseRepository, IMetadataRepository
     /// <returns></returns>
     public async Task<DbVersion?> GetCurrentDbVersionAsync()
     {
-        return await _dbContext.DbVersions.OrderByDescending(db => db.DbVersionId).FirstAsync();
+        return await _dbContext.DbVersions.OrderByDescending(db => db.DbVersionId).FirstOrDefaultAsync();
     }
 }

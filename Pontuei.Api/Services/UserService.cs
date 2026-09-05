@@ -1,6 +1,7 @@
 using System.Net;
 using Mapster;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Distributed;
 
 using Pontuei.Shared.Dtos.Objects;
 using Pontuei.Shared.Dtos.Requests;
@@ -17,24 +18,30 @@ public class UserService : IUserService
 {
     private readonly IUserRepository _userRepository;
     private readonly IVerificationCodeRepository _verificationCodeRepository;
+    private readonly IUserSessionRepository _userSessionRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IEmailService _emailService;
     private readonly ITokenService _tokenService;
+    private readonly IDistributedCache _cache;
     private readonly ILogger<UserService> _logger;
 
     public UserService(
         IUserRepository userRepository,
         IVerificationCodeRepository verificationCodeRepository,
+        IUserSessionRepository userSessionRepository,
         IUnitOfWork unitOfWork,
         IEmailService emailService,
         ITokenService tokenService,
+        IDistributedCache cache,
         ILogger<UserService> logger)
     {
         _userRepository = userRepository;
         _verificationCodeRepository = verificationCodeRepository;
+        _userSessionRepository = userSessionRepository;
         _unitOfWork = unitOfWork;
         _emailService = emailService;
         _tokenService = tokenService;
+        _cache = cache;
         _logger = logger;
     }
 
@@ -500,7 +507,7 @@ public class UserService : IUserService
             _logger.LogWarning("Incorrect current password provided for user {UserId}.", userId);
 
             return new ApiResult<UserDto>(
-                InternalResultCode.INVALID_USER_PASSWORD,
+                InternalResultCode.INVALID_CURRENT_PASSWORD,
                 HttpStatusCode.Unauthorized,
                 null
             );
@@ -526,7 +533,18 @@ public class UserService : IUserService
 
         User updatedUser = await _userRepository.UpdatePasswordAsync(userToUpdate, newHashedPassword, loggedUser.UserName);
 
+        List<UserSession> activeSessions = await _userSessionRepository.GetActiveByUserIdAsync(userToUpdate.UserId).ToListAsync();
+
+        await _userSessionRepository.RevokeAllByUserIdAsync(userToUpdate, loggedUser.UserName);
         await _unitOfWork.CommitAsync();
+
+        foreach (UserSession session in activeSessions)
+        {
+            string redisKey = $"session:{userToUpdate.UserId}:{session.UserSessionRefreshToken}";
+            await _cache.RemoveAsync(redisKey);
+        }
+
+        _logger.LogInformation("Password changed and all sessions revoked for user: {UserId}", userToUpdate.UserId);
 
         return new ApiResult<UserDto>(
             InternalResultCode.NO_ERROR,
@@ -581,9 +599,18 @@ public class UserService : IUserService
 
         _logger.LogInformation("Deleting user {UserId}.", userId);
 
+        List<UserSession> activeSessions = await _userSessionRepository.GetActiveByUserIdAsync(userToDelete.UserId).ToListAsync();
+
         await _userRepository.SoftDeleteAsync(userToDelete, loggedUser.UserName);
+        await _userSessionRepository.RevokeAllByUserIdAsync(userToDelete, loggedUser.UserName);
 
         await _unitOfWork.CommitAsync();
+
+        foreach (UserSession session in activeSessions)
+        {
+            string redisKey = $"session:{userToDelete.UserId}:{session.UserSessionRefreshToken}";
+            await _cache.RemoveAsync(redisKey);
+        }
 
         return new ApiResult<EmptyDto>(
             InternalResultCode.NO_ERROR,

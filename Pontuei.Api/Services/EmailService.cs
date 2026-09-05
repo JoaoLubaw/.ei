@@ -20,6 +20,7 @@ public class EmailService : IEmailService
     public async Task SendVerificationEmailAsync(string toEmail, string userName, string verificationCode)
     {
         string subject = "Só mais um ponto! Confirme seu e-mail no .Ei";
+        userName = WebUtility.HtmlEncode(userName);
 
         string content = $@"
             <h2 style='color: #1a1a1a; margin-top: 0;'>Olá, {userName}!</h2>
@@ -42,6 +43,7 @@ public class EmailService : IEmailService
     public async Task SendResetPasswordToken(string toEmail, string userName, string code)
     {
         string subject = "Recuperação de Senha - .Ei";
+        userName = WebUtility.HtmlEncode(userName);
 
         string content = $@"
             <h2 style='color: #1a1a1a; margin-top: 0;'>Esqueceu a senha, {userName}?</h2>
@@ -64,6 +66,8 @@ public class EmailService : IEmailService
     public async Task SendEmailChangeNotificationAsync(string toEmail, string completeName, string newEmail)
     {
         string subject = "Alerta de Segurança: Seu e-mail foi alterado";
+        completeName = WebUtility.HtmlEncode(completeName);
+        newEmail = WebUtility.HtmlEncode(newEmail);
 
         string content = $@"
             <h2 style='color: #1a1a1a; margin-top: 0;'>Olá, {completeName}.</h2>
@@ -86,6 +90,7 @@ public class EmailService : IEmailService
     public async Task SendEmailChangeCodeAsync(string toEmail, string completeName, string code)
     {
         string subject = "Código para alteração de e-mail";
+        completeName = WebUtility.HtmlEncode(completeName);
 
         string content = $@"
             <h2 style='color: #1a1a1a; margin-top: 0;'>Olá, {completeName}.</h2>
@@ -146,6 +151,9 @@ public class EmailService : IEmailService
         string programName, DateOnly deadline, int estimatedPoints)
     {
         string subject = "Eii, um prazo de pontuação foi expirado - .Ei";
+        userName = WebUtility.HtmlEncode(userName);
+        store = WebUtility.HtmlEncode(store);
+        programName = WebUtility.HtmlEncode(programName);
 
         string content = $@"
         <h2 style='color: #1a1a1a; margin-top: 0;'>Atenção, {userName}!</h2>

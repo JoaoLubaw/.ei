@@ -19,7 +19,6 @@ public class MainActivity : MauiAppCompatActivity
     {
         base.OnCreate(savedInstanceState);
         HandleIntent(Intent);
-        CreateNotificationChannelIfNeeded();
     }
 
     protected override void OnNewIntent(Intent intent)
@@ -32,25 +31,4 @@ public class MainActivity : MauiAppCompatActivity
     {
         FirebaseCloudMessagingImplementation.OnNewIntent(intent);
     }
-
-    private void CreateNotificationChannelIfNeeded()
-    {
-        if (Build.VERSION.SdkInt >= BuildVersionCodes.O)
-            CreateNotificationChannel();
-    }
-
-    private void CreateNotificationChannel()
-    {
-        NotificationChannel channel = new NotificationChannel(
-            "pontuei_default",
-            "Pontuei Notificações",
-            NotificationImportance.Default)
-        {
-            Description = "Notificações gerais do Pontuei"
-        };
-
-        var manager = (NotificationManager)GetSystemService(NotificationService)!;
-        manager.CreateNotificationChannel(channel);
-    }
-
 }

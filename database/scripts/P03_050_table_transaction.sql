@@ -16,7 +16,7 @@ CREATE TABLE public.transaction
 	transaction_store varchar(256) NOT NULL,	-- Name of the store or retailer. Ex: Casas Bahia.
 
 	transaction_total_value numeric(12, 2) NOT NULL,	-- Total purchase amount in BRL.
-	transaction_points_per_real int NOT NULL,	-- Points earned per BRL spent on this transaction.
+	transaction_points_per_real numeric(12, 2) NOT NULL,	-- Points earned per BRL spent on this transaction.
 
 	transaction_estimated_points numeric(12, 2) NOT NULL,	-- Estimated points earned for this transaction (calculated as transaction_total_value * transaction_points_per_real).
 	transaction_actual_received_points numeric(12, 2) NULL,	-- Actual points credited for this transaction (updated when points are credited).
@@ -26,11 +26,10 @@ CREATE TABLE public.transaction
 	transaction_receipt_deadline_days smallint NOT NULL   DEFAULT 30,	-- Expected number of days after purchase for points to be credited.
 
 	transaction_status smallint NOT NULL   DEFAULT 0,	-- Transaction status.
-		-- 0 = Waiting for item arrival.
-		-- 1 = Pending (awaiting point credit).
-		-- 2 = Received (points credited successfully).
-		-- 3 = Disputed (user flagged as not received after deadline).
-		-- 4 = Late (deadline passed without credit, pending user action).
+		-- 0 = Pending (awaiting point credit).
+		-- 1 = Received (points credited successfully).
+		-- 2 = Disputed (user flagged as not received after deadline).
+		-- 3 = Late (deadline passed without credit, pending user action).
 
 	transaction_status_updated_at date NULL,	-- Date of the last status change.
 
@@ -57,7 +56,7 @@ ALTER TABLE public.transaction
 
 ALTER TABLE public.transaction
 	ADD CONSTRAINT transaction_chk1 CHECK (
-		transaction_status IN (0, 1, 2, 3, 4)
+		transaction_status IN (0, 1, 2, 3)
 	)
 ;
 

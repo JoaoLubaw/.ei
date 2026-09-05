@@ -46,8 +46,9 @@ public class User : BaseEntity
 
 
     /// <summary>
-    /// Gets or sets the hashed password of the user, which is an optional field and is used for authentication purposes. 
-    /// This field should be securely hashed and salted to protect user credentials.
+    /// Gets or sets the hashed password of the user, used for authentication purposes.
+    /// Always populated, even for Google-only accounts (which get a random, unusable hash),
+    /// since the column is <c>NOT NULL</c>.
     /// </summary>
     [Column("user_password_hash"), DataMember]
     public required string UserPasswordHash { get; set; }

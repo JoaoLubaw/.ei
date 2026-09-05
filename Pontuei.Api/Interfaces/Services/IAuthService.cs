@@ -59,7 +59,8 @@ public interface IAuthService
     /// <exception cref="KeyNotFoundException">Thrown when the session is not found.</exception>
     Task<ApiResult<EmptyDto>> UpdatePushNotificationTokenAsync(
         Guid sessionId,
-        UpdatePushNotificationTokenRequestDto dto
+        UpdatePushNotificationTokenRequestDto dto,
+        Guid currentUserId
         );
 
     // ── E-mail verification ───────────────────────────────────────────────

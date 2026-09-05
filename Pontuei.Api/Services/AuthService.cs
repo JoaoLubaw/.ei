@@ -16,6 +16,8 @@ namespace Pontuei.Api.Services;
 
 public class AuthService : IAuthService
 {
+    private const int MaxVerificationAttempts = 5;
+
     private readonly IUserRepository _userRepository;
     private readonly IVerificationCodeRepository _verificationCodeRepository;
     private readonly IUserSessionRepository _userSessionRepository;
@@ -91,6 +93,16 @@ public class AuthService : IAuthService
                 HttpStatusCode.NotFound,
                 null
             );
+        }
+
+        if (pendingCode.VerificationCodeFailedAttempts >= MaxVerificationAttempts)
+        {
+            _logger.LogWarning("Verification code locked out after too many failed attempts for user: {UserId}", loggedUserId);
+
+            return new ApiResult<EmptyDto>(
+                InternalResultCode.TOO_MANY_INVALID_TOKEN_ATTEMPTS,
+                HttpStatusCode.TooManyRequests,
+                null);
         }
 
         string hashedInputCode = ValidationUtils.HashToken(dto.Code);
@@ -302,7 +314,7 @@ public class AuthService : IAuthService
         );
     }
 
-    public async Task<ApiResult<EmptyDto>> UpdatePushNotificationTokenAsync(Guid sessionId, UpdatePushNotificationTokenRequestDto dto)
+    public async Task<ApiResult<EmptyDto>> UpdatePushNotificationTokenAsync(Guid sessionId, UpdatePushNotificationTokenRequestDto dto, Guid currentUserId)
     {
         UserSession? session = await _userSessionRepository.GetByIdAsync(sessionId);
 
@@ -311,6 +323,17 @@ public class AuthService : IAuthService
             return new ApiResult<EmptyDto>(
                 InternalResultCode.ENTITY_NOT_FOUND,
                 HttpStatusCode.NotFound,
+                null
+            );
+        }
+
+        if (session.UserId != currentUserId)
+        {
+            _logger.LogWarning("User {CurrentUserId} attempted to update push token for session {SessionId} belonging to user {OwnerId}.", currentUserId, sessionId, session.UserId);
+
+            return new ApiResult<EmptyDto>(
+                InternalResultCode.NOT_ALLOWED_TO_EDIT_USER,
+                HttpStatusCode.Forbidden,
                 null
             );
         }
@@ -458,6 +481,17 @@ public class AuthService : IAuthService
             null
         );
 
+        if (pendingCode.VerificationCodeFailedAttempts >= MaxVerificationAttempts)
+        {
+            _logger.LogWarning("Password reset code locked out after too many failed attempts for user: {UserId}", user.UserId);
+
+            return new ApiResult<VerifyResetCodeResponseDto>(
+                InternalResultCode.TOO_MANY_INVALID_TOKEN_ATTEMPTS,
+                HttpStatusCode.TooManyRequests,
+                null
+            );
+        }
+
         string hashedInputCode = ValidationUtils.HashToken(dto.Code);
 
         if (pendingCode.VerificationCodeHash != hashedInputCode)
@@ -537,12 +571,23 @@ public class AuthService : IAuthService
 
         User? userToUpdate = await _userRepository.GetByIdAsync(validationContext.UserId);
 
+        if (userToUpdate == null)
+        {
+            _logger.LogWarning("Reset-password token references a user that no longer exists: {UserId}", validationContext.UserId);
+
+            return new ApiResult<EmptyDto>(
+                InternalResultCode.ENTITY_NOT_FOUND,
+                HttpStatusCode.NotFound,
+                null
+            );
+        }
+
         string newHashedPassword = BCrypt.Net.BCrypt.HashPassword(dto.NewPassword);
-        await _userRepository.UpdatePasswordAsync(userToUpdate!, newHashedPassword, "PasswordReset");
+        await _userRepository.UpdatePasswordAsync(userToUpdate, newHashedPassword, "PasswordReset");
 
         await _verificationCodeRepository.MarkAsUsedAsync(validationContext, "PasswordReset");
 
-        List<UserSession> activeSessions = await _userSessionRepository.GetActiveByUserIdAsync(userToUpdate!.UserId).ToListAsync();
+        List<UserSession> activeSessions = await _userSessionRepository.GetActiveByUserIdAsync(userToUpdate.UserId).ToListAsync();
 
         await _userSessionRepository.RevokeAllByUserIdAsync(userToUpdate, "PasswordReset");
         await _unitOfWork.CommitAsync();
@@ -601,9 +646,19 @@ public class AuthService : IAuthService
 
         User? user = await _userRepository.GetByGoogleIdAsync(googleId);
 
+        if (user != null && user.IsDeleted)
+        {
+            _logger.LogWarning("Google login attempted for a deleted account: {UserId}", user.UserId);
+
+            return new ApiResult<LoginResponseDto>(
+                InternalResultCode.ENTITY_NOT_FOUND,
+                HttpStatusCode.Unauthorized,
+                null);
+        }
+
         if (user == null)
         {
-            user = await _userRepository.GetByEmailAsync(email);
+            user = await _userRepository.GetByEmailAsync(email, true);
 
             if (user != null)
             {

@@ -9,8 +9,8 @@ DROP TABLE IF EXISTS public.db_version CASCADE
 /* Create Tables */
 CREATE TABLE public.db_version
 (
-	version_id integer NOT NULL   DEFAULT NEXTVAL(('db_version_id_seq'::text)::regclass),	-- Table primary key.
-	
+	db_version_id integer NOT NULL   DEFAULT NEXTVAL(('db_version_id_seq'::text)::regclass),	-- Table primary key.
+
 	version_number varchar(256) NOT NULL,	-- Version number. Ex. 1.0.5
 	version_notes varchar(256) NULL,	-- Version description and notes.
 
@@ -19,13 +19,13 @@ CREATE TABLE public.db_version
 	row_update_time timestamp NOT NULL   DEFAULT CURRENT_TIMESTAMP,	-- Row last update time.
 	row_creation_user varchar(256) NOT NULL   DEFAULT 'system',	-- The user that inserted row.
 	row_update_user varchar(256) NOT NULL   DEFAULT 'system',	-- The user that last updated row.
-	row_is_deleted boolean NULL   DEFAULT False	-- Row has been removed.
+	row_is_deleted boolean NOT NULL   DEFAULT False	-- Row has been removed.
 )
 ;
 
 /* Create Primary Keys, Indexes, Uniques, Checks */
 ALTER TABLE public.db_version ADD CONSTRAINT db_version_pk
-	PRIMARY KEY (version_id)
+	PRIMARY KEY (db_version_id)
 ;
 
 ALTER TABLE public.db_version 
@@ -43,7 +43,7 @@ COMMENT ON TABLE public.db_version
 	IS 'Database metadata version table.'
 ;
 
-COMMENT ON COLUMN public.db_version.version_id
+COMMENT ON COLUMN public.db_version.db_version_id
 	IS 'Table primary key.'
 ;
 

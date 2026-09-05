@@ -2,15 +2,17 @@ using CommunityToolkit.Maui.Alerts;
 using CommunityToolkit.Maui.Core;
 using Plugin.Firebase.CloudMessaging;
 using Plugin.Firebase.Auth;
-using Plugin.Firebase.Auth.Platforms.Android;
 using Pontuei.App.Services;
 using Pontuei.App.Services.Api;
 using Pontuei.Shared.Common;
 using Pontuei.Shared.Dtos.Objects;
 using Pontuei.Shared.Dtos.Requests;
 using Pontuei.Shared.Dtos.Responses;
+#if ANDROID
+using Plugin.Firebase.Auth.Platforms.Android;
 using Android.App;
 using AndroidX.Credentials.Exceptions;
+#endif
 
 namespace Pontuei.App.Views;
 
@@ -284,10 +286,10 @@ public partial class AuthPage : ContentPage
             RememberMe = RememberMeSwitch.IsToggled,
         };
 
+        ApiResponse<LoginResponseDto> response = await _authApi.LoginAsync(request);
+
         LoginButton.IsEnabled = true;
         LoginButton.Text = "Login";
-
-        ApiResponse<LoginResponseDto> response = await _authApi.LoginAsync(request);
 
         if (response.IsSuccess)
         {

@@ -18,8 +18,9 @@ public interface ITransactionService
     /// card aggregating all other programs.
     /// </summary>
     /// <param name="userId"></param>
+    /// <param name="currentUserId"></param>
     /// <returns></returns>
-    Task<ApiResult<GetDashboardSummaryResponseDto>> GetDashboardSummaryAsync(Guid userId);
+    Task<ApiResult<GetDashboardSummaryResponseDto>> GetDashboardSummaryAsync(Guid userId, Guid currentUserId);
 
     /// <summary>
     /// Returns the full detail of a transaction, including media, for display

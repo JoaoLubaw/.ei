@@ -57,13 +57,14 @@ COMMENT ON COLUMN public.configuration.configuration_value
 ;
 
 COMMENT ON COLUMN public.configuration.configuration_type
-	IS 'Configuration type: 
+	IS 'Configuration type:
 			Text = 0,
 			Number = 1,
 			Decimal = 2,
 			Boolean = 3,
 			Date = 4,
-			URL = 5
+			URL = 5,
+			Time = 6
 	)'
 ;
 

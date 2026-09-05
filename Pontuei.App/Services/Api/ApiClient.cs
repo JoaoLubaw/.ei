@@ -81,9 +81,12 @@ public class ApiClient
         return await ExecuteAsync<T>(request);
     }
 
+    private static bool IsAuthRoute(Uri? uri)
+        => uri?.OriginalString.Contains("auth/", StringComparison.OrdinalIgnoreCase) == true;
+
     private void AttachToken(HttpRequestMessage request)
     {
-        if (request.RequestUri?.OriginalString.Contains("/auth/") == true)
+        if (IsAuthRoute(request.RequestUri))
             return;
 
         string? token = AuthService.AccessToken;
@@ -91,7 +94,7 @@ public class ApiClient
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
     }
 
-    private async Task<ApiResponse<T>> ExecuteAsync<T>(HttpRequestMessage request, bool suppressToast = false)
+    private async Task<ApiResponse<T>> ExecuteAsync<T>(HttpRequestMessage request, bool suppressToast = false, bool isRetryAfterRefresh = false)
     {
         try
         {
@@ -101,7 +104,7 @@ public class ApiClient
 
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
-                if (request.RequestUri?.OriginalString.Contains("/auth/") == true)
+                if (IsAuthRoute(request.RequestUri))
                 {
                     string authErrorMessage = TryExtractErrorMessage(responseBody)
                         ?? "Usuário ou senha inválidos.";
@@ -112,13 +115,33 @@ public class ApiClient
                     return ApiResponse<T>.Fail(HttpStatusCode.Unauthorized, authErrorMessage);
                 }
 
+                if (isRetryAfterRefresh)
+                {
+                    await HandleUnauthorizedAsync();
+                    return ApiResponse<T>.Fail(HttpStatusCode.Unauthorized, "Sessão expirada. Faça login novamente.");
+                }
+
                 ApiResponse<LoginResponseDto> refreshResult = await new AuthApiService(this).RefreshTokenAsync();
 
                 if (refreshResult.IsSuccess)
                 {
-                    return await SendAsync<T>(request.Method, request.RequestUri!.ToString(),
-                        request.Content is StringContent sc ? JsonSerializer.Deserialize<object>(await sc.ReadAsStringAsync()) : null
-                    );
+                    if (request.Content is MultipartFormDataContent)
+                    {
+                        // Multipart bodies can't be safely re-sent after the underlying stream
+                        // has already been consumed — fail explicitly instead of silently
+                        // resubmitting an empty body and losing the uploaded file.
+                        return ApiResponse<T>.Fail(HttpStatusCode.Unauthorized, "Sua sessão expirou durante o envio. Tente novamente.");
+                    }
+
+                    string? bodyJson = request.Content is StringContent sc ? await sc.ReadAsStringAsync() : null;
+
+                    using HttpRequestMessage retryRequest = new(request.Method, request.RequestUri!);
+                    if (bodyJson != null)
+                        retryRequest.Content = new StringContent(bodyJson, Encoding.UTF8, "application/json");
+
+                    AttachToken(retryRequest);
+
+                    return await ExecuteAsync<T>(retryRequest, suppressToast, isRetryAfterRefresh: true);
                 }
                 else
                 {

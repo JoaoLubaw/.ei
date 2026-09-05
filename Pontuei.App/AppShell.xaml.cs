@@ -14,7 +14,6 @@ public partial class AppShell : Shell
     {
         Routing.RegisterRoute("reorder-programs", typeof(ReorderProgramsPage));
         Routing.RegisterRoute("transaction-detail", typeof(TransactionDetailPage));
-        Routing.RegisterRoute("change-program", typeof(ChangeProgramPage));
         Routing.RegisterRoute("transaction-media", typeof(TransactionMediaPage));
         Routing.RegisterRoute("settings", typeof(SettingsPage));
         Routing.RegisterRoute("program-selection", typeof(ProgramSelectionPage));

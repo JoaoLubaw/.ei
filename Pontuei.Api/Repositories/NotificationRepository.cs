@@ -36,7 +36,7 @@ public class NotificationRepository : BaseRepository, INotificationRepository
         return _dbContext.Notifications
             .Include(n => n.Transaction)
             .Include(n => n.LoyaltyProgram)
-            .Where(n => n.UserId == userId)
+            .Where(n => n.UserId == userId && !n.IsDeleted)
             .OrderByDescending(n => n.CreationTime);
     }
 

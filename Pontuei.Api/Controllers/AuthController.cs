@@ -220,9 +220,12 @@ public class AuthController : PontueiControllerBase
         [FromRoute] Guid sessionId,
         [FromBody] UpdatePushNotificationTokenRequestDto requestDto)
     {
+        Guid? currentUserId = CurrentUserId();
+        if (currentUserId is null) return Unauthorized();
+
         try
         {
-            ApiResult<EmptyDto> apiResult = await _authService.UpdatePushNotificationTokenAsync(sessionId, requestDto);
+            ApiResult<EmptyDto> apiResult = await _authService.UpdatePushNotificationTokenAsync(sessionId, requestDto, currentUserId.Value);
             return ToNoContentResult(apiResult);
         }
         catch (Exception ex)

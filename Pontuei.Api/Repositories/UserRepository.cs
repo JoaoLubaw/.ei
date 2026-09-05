@@ -22,14 +22,14 @@ public class UserRepository : BaseRepository, IUserRepository
     public async Task<User?> GetByIdAsync(Guid userId)
     {
         return await _dbContext.Users
-            .FirstOrDefaultAsync(u => u.UserId == userId);
+            .FirstOrDefaultAsync(u => u.UserId == userId && !u.IsDeleted);
     }
 
     /// <summary>
     /// Returns the user whose <c>user_email</c> matches <paramref name="email"/> (case-insensitive),
     /// or <c>null</c> if no record is found.
     /// </summary>
-    public async Task<User?> GetByEmailAsync(string email, bool verifyNotDeleted = false)
+    public async Task<User?> GetByEmailAsync(string email, bool verifyNotDeleted = true)
     {
         IQueryable<User> query = _dbContext.Users
             .Where(u => u.UserEmail.ToLower() == email.ToLower() && (!verifyNotDeleted || !u.IsDeleted));

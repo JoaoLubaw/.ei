@@ -149,6 +149,18 @@ public class UpdateTransactionRequestDto
     /// </summary>
     [JsonPropertyName("loyaltyProgramId")]
     public int? LoyaltyProgramId { get; set; }
+
+    /// <summary>
+    /// Returns <c>true</c> when every field that was provided holds a valid (positive) value.
+    /// Fields left <c>null</c> are considered unchanged and are not validated.
+    /// </summary>
+    public bool IsValid() =>
+        (TransactionDescription is null || !string.IsNullOrWhiteSpace(TransactionDescription)) &&
+        (TransactionStore is null || !string.IsNullOrWhiteSpace(TransactionStore)) &&
+        (!TransactionTotalValue.HasValue || TransactionTotalValue.Value > 0) &&
+        (!TransactionPointsPerReal.HasValue || TransactionPointsPerReal.Value > 0) &&
+        (!TransactionReceiptDeadlineDays.HasValue || TransactionReceiptDeadlineDays.Value > 0) &&
+        (!LoyaltyProgramId.HasValue || LoyaltyProgramId.Value > 0);
 }
 /// <summary>
 /// Payload for updating a transaction's status.

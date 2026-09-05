@@ -1,4 +1,5 @@
 using Pontuei.Api.Data;
+using Pontuei.Api.Interfaces.Repositories;
 using Pontuei.Api.Interfaces.Services;
 using Pontuei.Api.Models;
 
@@ -25,6 +26,7 @@ public static class LoyaltyProgramLogoSeeder
         using IServiceScope scope = services.CreateScope();
 
         PontueiDbContext dbContext = scope.ServiceProvider.GetRequiredService<PontueiDbContext>();
+        IUnitOfWork unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         IStorageService storageService = scope.ServiceProvider.GetRequiredService<IStorageService>();
         ILogger<Program> logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
 
@@ -62,7 +64,7 @@ public static class LoyaltyProgramLogoSeeder
                 program.LoyaltyProgramName, logoUrl);
         }
 
-        await dbContext.SaveChangesAsync();
+        await unitOfWork.CommitAsync();
         logger.LogInformation("Logo seed completed.");
     }
 }

@@ -17,6 +17,10 @@ public partial class ReorderProgramsPage : BasePage, INotifyPropertyChanged
     private List<ReorderProgramItem> _topPrograms = new List<ReorderProgramItem>();
     public ObservableCollection<ReorderProgramItem> OtherPrograms { get; } = new ObservableCollection<ReorderProgramItem>();
 
+    // Programs excluded from the reorder UI (e.g. "Outro"/"Outros"), kept so they can be
+    // re-included unchanged when saving — the bulk-update endpoint unenrolls anything not sent.
+    private List<UserLoyaltyProgramDto> _excludedPrograms = new List<UserLoyaltyProgramDto>();
+
     private bool _isLoading;
     public bool IsLoading
     {
@@ -101,11 +105,16 @@ public partial class ReorderProgramsPage : BasePage, INotifyPropertyChanged
                 _topPrograms.Clear();
                 OtherPrograms.Clear();
 
-                List<UserLoyaltyProgramDto> dbItems = response.Data.UserLoyaltyPrograms
-                    .Where(p => !p.LoyaltyProgram.LoyaltyProgramName.Equals("Outro", StringComparison.OrdinalIgnoreCase) &&
-                                !p.LoyaltyProgram.LoyaltyProgramName.Equals("Outros", StringComparison.OrdinalIgnoreCase))
+                List<UserLoyaltyProgramDto> allItems = response.Data.UserLoyaltyPrograms
                     .OrderBy(p => p.UserLoyaltyProgramDisplayOrder)
                     .ToList();
+
+                _excludedPrograms = allItems
+                    .Where(p => p.LoyaltyProgram.LoyaltyProgramName.Equals("Outro", StringComparison.OrdinalIgnoreCase) ||
+                                p.LoyaltyProgram.LoyaltyProgramName.Equals("Outros", StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+
+                List<UserLoyaltyProgramDto> dbItems = allItems.Except(_excludedPrograms).ToList();
 
                 foreach (UserLoyaltyProgramDto p in dbItems)
                 {
@@ -333,6 +342,17 @@ public partial class ReorderProgramsPage : BasePage, INotifyPropertyChanged
                 {
                     LoyaltyProgramId = item.LoyaltyProgramId,
                     DisplayOrder = 4
+                });
+            }
+
+            // Programas excluídos da UI (ex.: "Outro") são reenviados com a ordem original,
+            // já que o bulk-update substitui a lista inteira e desvincularia quem não for enviado.
+            foreach (UserLoyaltyProgramDto excluded in _excludedPrograms)
+            {
+                programsToSave.Add(new CreateUserLoyaltyProgramRequestDto
+                {
+                    LoyaltyProgramId = excluded.LoyaltyProgram.LoyaltyProgramId,
+                    DisplayOrder = excluded.UserLoyaltyProgramDisplayOrder
                 });
             }
 

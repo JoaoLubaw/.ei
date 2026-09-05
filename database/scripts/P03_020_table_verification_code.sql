@@ -43,7 +43,7 @@ ALTER TABLE public.verification_code
 
 ALTER TABLE public.verification_code
 	ADD CONSTRAINT verification_code_chk1 CHECK (
-		verification_code_type IN (0, 1)
+		verification_code_type IN (0, 1, 2, 3, 4, 5)
 	)
 ;
 

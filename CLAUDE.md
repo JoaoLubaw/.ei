@@ -1,0 +1,106 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project overview
+
+**.ei** ("Pontuei") is a personal, full-stack .NET application for tracking loyalty-program points (Livelo, Esfera, Dotz, Smiles, Azul, etc.). Users register purchases as "transactions" tied to a loyalty program, and the system tracks the deadline by which points should be credited, warning the user (via email + push) when a transaction becomes overdue/late.
+
+The repo has three .NET projects (no `.sln` file — each `.csproj` is built directly):
+
+- **`Pontuei.Api/`** — ASP.NET Core Web API backend (net10.0).
+- **`Pontuei.App/`** — .NET MAUI mobile/desktop client (Android/iOS/MacCatalyst/Windows), net10.0.
+- **`Pontuei.Shared/`** — class library referenced by both `Api` and `App`: DTOs (`Dtos/Objects`, `Dtos/Requests`, `Dtos/Responses`), `Enums`, and shared validation helpers (`Commons/ValidationUtils.cs`). This is the contract between client and server — request/response DTOs live here, not duplicated per project.
+
+Supporting infra lives alongside the code: `database/` (raw SQL schema + seed scripts, no EF migrations), `caddy/` (reverse proxy config for prod), `docker-compose.yml` / `docker-compose.prod.yml`, and `assets/` (loyalty program logos, brand assets — mounted into the API container and seeded into MinIO on startup).
+
+## Commands
+
+There is no test project in this repository — do not invent `dotnet test` targets.
+
+### API (`Pontuei.Api`)
+
+```bash
+dotnet restore Pontuei.Api/Pontuei.Api.csproj
+dotnet build Pontuei.Api/Pontuei.Api.csproj
+dotnet run --project Pontuei.Api/Pontuei.Api.csproj
+```
+
+The API expects Postgres, Redis, and MinIO to be reachable (see `appsettings.json` for local defaults: `localhost:5432`/`localhost:6379`/`localhost:9000`) and requires `FIREBASE_CREDENTIALS_BASE64` to be set at startup (`Program.cs` throws and fails startup otherwise). Easiest local path is via Docker Compose (below) rather than running the API bare.
+
+### Full stack via Docker Compose
+
+```bash
+cp .env.example .env   # fill in secrets — see comments in the file for what each var does
+docker compose up -d --build
+```
+
+Brings up `pontuei-api` (port 5000), `pontuei-db` (Postgres 17, port 5432), `pontuei-redis`, `pontuei-minio` (S3-compatible storage, ports 9000/9001), and `pontuei-seq` (structured log viewer, port 5341). `docker-compose.prod.yml` overlays production-only settings (pulls a prebuilt image from GHCR, adds the `pontuei-caddy` reverse proxy, disables the local app-builder service).
+
+### Database schema
+
+Schema is **not** managed via EF Core migrations (there is no `Migrations/` folder, despite `Microsoft.EntityFrameworkCore.Design` being referenced). It's plain SQL, applied in order by `database/setup.sh` against the `database/scripts/` files, named so `ls`/glob ordering gives the correct execution order:
+
+- `P01_*` — base setup (run as the Postgres superuser)
+- `P02_*` — functions (run as the `pontuei` app user)
+- `P03_0NN_table_*.sql` — one file per table, numbered in dependency order (db_version → configuration → user → user_session → verification_code → loyalty_program → user_loyalty_program → transaction → transaction_media → notification)
+- `P04_*` — seed/general inserts
+
+To change the schema, add a new numbered SQL script under `database/scripts/` rather than an EF migration; then keep the matching C# entity in `Pontuei.Api/Models/` in sync by hand.
+
+### MAUI app (`Pontuei.App`)
+
+Requires the MAUI workload (`dotnet workload install maui` / `android`) and pins the SDK via `Pontuei.App/global.json` (10.0.0). Local config (`appsettings.Local.json`, gitignored) is loaded at runtime by `AppConfig.Initialize()` and must define `Api:BaseUrl`, `Storage:BaseUrl`, `Google:WebClientId` — see `Pontuei.App/appsettings.Template.json`.
+
+```bash
+dotnet build Pontuei.App/Pontuei.App.csproj -f net10.0-android
+```
+
+CI builds the Android APK inside Docker (`Pontuei.App/Build/Android/Dockerfile`), which generates `appsettings.Local.json`/`google-services.json` from build args before restoring/publishing — see `.github/workflows/app-distribute.yml`. There's also a `pontuei-app-builder` service in `docker-compose.yml` for local APK builds (`docker compose --profile build-only run pontuei-app-builder`, output lands in `./dist/app`).
+
+### CI/CD
+
+- `.github/workflows/api-deploy.yml` — on push to `main`/`develop` (when `Pontuei.Api`, `Pontuei.Shared`, `database`, or the compose files change): builds/pushes the API Docker image to GHCR, then deploys via SSH by re-pulling and `docker compose up -d` on the target server (`main` → production env, `develop` → same server/env file, different compose project).
+- `.github/workflows/app-distribute.yml` — on push to `main` (or manual dispatch): builds the Android APK via Docker and distributes it through Firebase App Distribution.
+
+## Architecture
+
+### Request flow (API)
+
+`Controller → Service → Repository (+ UnitOfWork) → PontueiDbContext (EF Core / Npgsql)`. This layering is consistent across all features (Auth, User, LoyaltyProgram, Transaction, Notification):
+
+- **Controllers** (`Controllers/`) are thin: extract the caller's identity via `PontueiControllerBase.CurrentUserId()` (reads the JWT `NameIdentifier`/`sub` claim), call the matching service, and convert the result with `ToActionResult` / `ToNoContentResult`. Unhandled exceptions go through `HandleException`, which maps exception types to an `InternalResultCode` (see below).
+- **Services** (`Services/` + `Interfaces/Services/`) hold business logic and return `ApiResult<T>` (`Pontuei.Shared.Dtos.Objects`), a tuple of `InternalResultCode`, `HttpStatusCode`, and payload — this is the standard result type end-to-end, not exceptions, for expected failure cases (validation errors, not-found, auth failures, etc.).
+- **Repositories** (`Repositories/` + `Interfaces/Repositories/`) wrap `PontueiDbContext` queries; all inherit `BaseRepository` for the shared `_dbContext` field. `IUnitOfWork.CommitAsync()` (`Data/UnitOfWork.cs`) is the single place `SaveChangesAsync` is called from application code, so repositories mutate tracked entities without saving, and services commit once at the end of a use case.
+- All DI registrations (repositories, services, JWT, rate limiting, Swagger, Serilog, background job) happen in `Program.cs` — there is no separate `Startup.cs`.
+
+### Error handling contract
+
+`InternalResultCode` (`Pontuei.Shared/Dtos/Objects/ApiResult.cs`) is the single enum of domain error codes returned to clients (grouped by range: 1xxx auth, 2xxx validation, 3xxx entity, 8xxx system). `ErrorMessages.Get(code)` (`Pontuei.Api/Commons/ErrorMessages.cs`) maps codes to user-facing messages. When adding a new failure case, add the code to this enum and a message in `ErrorMessages`, then return it via `ApiResult` from the service — don't throw for expected/validatable failures.
+
+### Mapping
+
+Mapster (`Pontuei.Api/Commons/MapsterConfig.cs`) is configured once at startup (`MapsterConfig.RegisterMappings()` in `Program.cs`) with explicit `TypeAdapterConfig<TSource, TDest>` entries for entity → DTO conversions that need custom projections (e.g. `UserLoyaltyProgram → UserLoyaltyProgramDto` also maps the nested `LoyaltyProgram`). Add new entity/DTO pairs here rather than mapping ad hoc in services.
+
+### Entities
+
+All entities inherit `BaseEntity` (`Models/BaseEntity.cs`): audit columns (`row_creation_user/time`, `row_update_user/time`) and a soft-delete flag (`row_is_deleted`). `PontueiDbContext.SaveChanges[Async]` overrides auto-populate the timestamp columns on add/update — don't set `CreationTime`/`UpdateTime` manually in normal code paths (the overdue job is a rare exception where it patches specific tracked properties directly via `ChangeTracker`). Soft-deletes are enforced by convention (query with `!IsDeleted`), not by a global EF query filter — check existing repository queries for the pattern when adding new ones.
+
+### Core domain model
+
+- **`LoyaltyProgram`** — a catalog entry (Livelo, Esfera, Dotz, ...); logos live in MinIO and are seeded by `Seeders/LoyaltyProgramLogoSeeder.cs` from `assets/LoyaltyPrograms/`.
+- **`UserLoyaltyProgram`** — join entity between a user and a program, carrying `UserLoyaltyProgramDisplayOrder` (drives the reorderable program list in the app, `ReorderProgramsPage`).
+- **`Transaction`** — a purchase tied to a user + program. Key computed logic lives on the entity itself (`Models/Transaction.cs`): `Deadline = TransactionItemReceiptDate + TransactionReceiptDeadlineDays`, and `IsOverdue` when `Pending` and past that deadline. This is the "when should my points fall/expire" feature the app is built around.
+- **`OverdueTransactionJob`** (`Jobs/OverdueTransactionJob.cs`), driven by `OverdueTransactionHostedService`, periodically scans `Pending` transactions past their deadline, flips them to `Late`, writes a `Notification`, and best-effort sends email/push (failures there are swallowed so one bad send doesn't fail the whole batch/job).
+- **`TransactionMedia`** — receipt/attachment files for a transaction, stored via `IStorageService` (MinIO/S3, `Services/MinioStorageService.cs`).
+- **`Notification`** — persisted in-app notifications, separate from the push/email side-channels.
+
+### Client (`Pontuei.App`)
+
+- `Services/Api/ApiClient.cs` is the single HTTP wrapper: attaches the bearer token (skipped for `/auth/*` routes), transparently retries once on `401` via `AuthApiService.RefreshTokenAsync()`, and shows a toast + logs the user out (`Shell.Current.GoToAsync("//auth")`) if refresh fails. Feature-specific services (`AuthApiService`, `UserApiService`, `TransactionApiService`, `LoyaltyProgramsApiService`, `NotificationApiService`) sit on top of it and are the only things pages should call directly.
+- Pages are registered as MAUI DI services in `MauiProgram.cs` and navigated via `Shell` routes (see `AppShell.xaml`).
+- Config (API base URL, storage base URL, Google client ID) is not compiled in; it's read at runtime from `appsettings.Local.json` (gitignored) by `AppConfig`, generated per-environment at CI build time or copied locally from `appsettings.Template.json`.
+
+### Auth
+
+JWT bearer auth (`Program.cs`), with refresh tokens tracked server-side in `UserSession` (revocable, tied to push notification tokens per device — see how `OverdueTransactionJob` looks up active sessions for push targets). Google Sign-In is supported client-side via Firebase Auth (`Plugin.Firebase.Auth` in the MAUI app) and Firebase Admin SDK server-side for push messaging (FCM) — both require `FIREBASE_CREDENTIALS_BASE64` server-side and `GOOGLE_SERVICES_BASE64`/`MAUI_GOOGLE_WEB_CLIENT_ID` client-side.

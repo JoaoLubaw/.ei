@@ -398,6 +398,7 @@ public partial class SettingsPage : BasePage, INotifyPropertyChanged
         if (!response.IsSuccess) return; // erro já mostrado via toast
 
         await AuthService.LogoutAsync();
+        HomePage.ResetProgramCheck();
         await Shell.Current.GoToAsync("//auth");
     }
 

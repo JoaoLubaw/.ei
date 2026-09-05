@@ -14,7 +14,7 @@ public static partial class ValidationUtils
     [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$", RegexOptions.Compiled | RegexOptions.IgnoreCase)]
     private static partial Regex EmailRegex();
 
-    [GeneratedRegex(@"^(?=.*\d)(?=.*[A-Z])(?=.*[!@#$%^&*(),.?""':{}|<>])[A-Za-z\d!@#$%^&*(),.?""':{}|<>]{8,}$", RegexOptions.Compiled)]
+    [GeneratedRegex(@"^(?=.*\d)(?=.*[a-z])(?=.*[A-Z])(?=.*[!@#$%^&*(),.?""':{}|<>])[A-Za-z\d!@#$%^&*(),.?""':{}|<>]{8,}$", RegexOptions.Compiled)]
     private static partial Regex PasswordRegex();
 
     [GeneratedRegex(@"^\+?[1-9]\d{1,14}$", RegexOptions.Compiled)]
@@ -30,10 +30,11 @@ public static partial class ValidationUtils
         return EmailRegex().IsMatch(email);
     }
 
-    // Validates a password with: 
+    // Validates a password with:
     // - At least 8 characters,
-    // - One uppercase letter, 
-    // - One number, 
+    // - One uppercase letter,
+    // - One lowercase letter,
+    // - One number,
     // - And one special character
     public static bool IsValidPassword(string? password)
     {

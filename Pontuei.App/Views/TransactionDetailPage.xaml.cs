@@ -167,15 +167,21 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
             {
                 string pName = query.TryGetValue("selectedProgramName", out var name) ? name?.ToString() ?? "Desconhecido" : "Desconhecido";
 
-                if (_selectedProgram == null) _selectedProgram = new LoyaltyProgramDto { LoyaltyProgramName = pName };
-                else _selectedProgram.LoyaltyProgramName = pName;
+                // Always build a fresh instance instead of mutating _selectedProgram in place:
+                // it may still be the very same LoyaltyProgramDto reference shared with the
+                // Home dashboard's card/nav-bar state (see branch 3 above), and editing it here
+                // would corrupt that other screen's data.
+                LoyaltyProgramDto newProgram = new LoyaltyProgramDto
+                {
+                    LoyaltyProgramId = pId,
+                    LoyaltyProgramName = pName,
+                    LoyaltyProgramBrandPrimaryColor = query.TryGetValue("selectedProgramPrimaryColor", out var pColor) ? pColor?.ToString() ?? "" : _selectedProgram?.LoyaltyProgramBrandPrimaryColor,
+                    LoyaltyProgramBrandSecondaryColor = query.TryGetValue("selectedProgramSecondaryColor", out var sColor) ? sColor?.ToString() ?? "" : _selectedProgram?.LoyaltyProgramBrandSecondaryColor,
+                    // FIX 4: carry the logo URL from the selector so UpdateProgramPill can show it
+                    LoyaltyProgramLogoUrl = query.TryGetValue("selectedProgramLogoUrl", out var logoUrl) ? logoUrl?.ToString() : _selectedProgram?.LoyaltyProgramLogoUrl,
+                };
 
-                _selectedProgram.LoyaltyProgramId = pId;
-
-                if (query.TryGetValue("selectedProgramPrimaryColor", out var pColor)) _selectedProgram.LoyaltyProgramBrandPrimaryColor = pColor?.ToString() ?? "";
-                if (query.TryGetValue("selectedProgramSecondaryColor", out var sColor)) _selectedProgram.LoyaltyProgramBrandSecondaryColor = sColor?.ToString() ?? "";
-                // FIX 4: carry the logo URL from the selector so UpdateProgramPill can show it
-                if (query.TryGetValue("selectedProgramLogoUrl", out var logoUrl)) _selectedProgram.LoyaltyProgramLogoUrl = logoUrl?.ToString();
+                _selectedProgram = newProgram;
 
                 UpdateProgramPill();
                 ClearFieldError(ProgramSelectorBorder, ProgramError);
@@ -742,11 +748,16 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
         }
     }
 
+    private bool _isSaving;
+
     private async void OnSaveTapped(object sender, TappedEventArgs e)
     {
+        if (_isSaving) return;
         if (!Validate()) return;
         var userId = AuthService.CurrentUserId;
         if (userId == null) return;
+
+        _isSaving = true;
 
         try
         {
@@ -768,7 +779,11 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
                 };
 
                 var res = await _transactionApi.CreateTransactionAsync(userId.Value, req);
-                if (!res.IsSuccess || res.Data == null) { }
+                if (!res.IsSuccess || res.Data == null)
+                {
+                    await Toast.Make(res.ErrorMessage ?? "Não foi possível salvar a transação.", ToastDuration.Long, 14).Show();
+                    return;
+                }
 
                 currentTxId = res.Data.TransactionId;
                 _transactionId = currentTxId;
@@ -789,7 +804,11 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
                 };
 
                 var res = await _transactionApi.UpdateTransactionAsync(userId.Value, currentTxId, req);
-                if (!res.IsSuccess) { }
+                if (!res.IsSuccess)
+                {
+                    await Toast.Make(res.ErrorMessage ?? "Não foi possível salvar a transação.", ToastDuration.Long, 14).Show();
+                    return;
+                }
             }
             else return;
 
@@ -840,6 +859,12 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
         }
         catch (Exception ex)
         {
+            System.Diagnostics.Debug.WriteLine($"[TransactionDetailPage] OnSaveTapped error: {ex.Message}");
+            await Toast.Make("Ocorreu um erro ao salvar a transação. Tente novamente.", ToastDuration.Long, 14).Show();
+        }
+        finally
+        {
+            _isSaving = false;
         }
     }
 

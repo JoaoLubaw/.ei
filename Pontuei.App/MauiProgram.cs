@@ -64,7 +64,6 @@ public static class MauiProgram
         builder.Services.AddTransient<NotificationsPage>();
         builder.Services.AddTransient<ReorderProgramsPage>();
         builder.Services.AddTransient<TransactionDetailPage>();
-        builder.Services.AddTransient<ChangeProgramPage>();
         builder.Services.AddTransient<TransactionMediaPage>();
         builder.Services.AddTransient<SettingsPage>();
 

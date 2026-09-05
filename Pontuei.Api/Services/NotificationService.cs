@@ -53,6 +53,17 @@ public class NotificationService : INotificationService
             );
         }
 
+        if (userId != currentUserId && !loggedUser.UserIsAdmin)
+        {
+            _logger.LogWarning("User {CurrentUserId} attempted to access notifications for user {UserId} without permission.", currentUserId, userId);
+
+            return new ApiResult<GetNotificationsResponseDto>(
+                InternalResultCode.NOT_ALLOWED_TO_GET_THIS_USER,
+                HttpStatusCode.Forbidden,
+                null
+            );
+        }
+
         IQueryable<Notification> query = _notificationRepository.GetByUserIdAsync(userId);
         query = ApplyFilters(query, dto);
 
@@ -187,6 +198,17 @@ public class NotificationService : INotificationService
             return new ApiResult<GetNotificationsResponseDto>(
                 InternalResultCode.UNLOGGED,
                 HttpStatusCode.Unauthorized,
+                null
+            );
+        }
+
+        if (userId != currentUserId && !loggedUser.UserIsAdmin)
+        {
+            _logger.LogWarning("User {CurrentUserId} attempted to mark all notifications as read for user {UserId} without permission.", currentUserId, userId);
+
+            return new ApiResult<GetNotificationsResponseDto>(
+                InternalResultCode.NOT_ALLOWED_TO_GET_THIS_USER,
+                HttpStatusCode.Forbidden,
                 null
             );
         }

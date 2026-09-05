@@ -33,7 +33,7 @@ public class TransactionMedia : BaseEntity
     /// or other media related to the transaction.
     /// </summary>
     [Column("transaction_media_file_url"), DataMember]
-    public string? TransactionMediaFileUrl { get; set; }
+    public required string TransactionMediaFileUrl { get; set; }
 
     /// <summary>
     /// Gets or sets the type of the media file associated with the transaction, which is a required field and indicates whether the media is an image, document, or other supported format.

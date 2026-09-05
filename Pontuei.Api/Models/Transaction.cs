@@ -69,7 +69,7 @@ public class Transaction : BaseEntity
     public decimal TransactionEstimatedPoints { get; set; }
 
     /// <summary>
-    /// The actual number of loyalty points received from the transaction, which is a required field and indicates the final points awarded to the user after any adjustments or verifications.
+    /// The actual number of loyalty points received from the transaction, which is an optional field (populated once the program confirms the credit) and indicates the final points awarded to the user after any adjustments or verifications.
     /// </summary>
     [Column("transaction_actual_received_points"), DataMember]
     public decimal? TransactionActualReceivedPoints { get; set; }

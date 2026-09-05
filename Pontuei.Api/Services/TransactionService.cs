@@ -45,15 +45,25 @@ public class TransactionService : ITransactionService
         _logger = logger;
     }
 
-    public async Task<ApiResult<GetDashboardSummaryResponseDto>> GetDashboardSummaryAsync(Guid userId)
+    public async Task<ApiResult<GetDashboardSummaryResponseDto>> GetDashboardSummaryAsync(Guid userId, Guid currentUserId)
     {
-        User? loggedUser = await _userRepository.GetByIdAsync(userId);
+        User? loggedUser = await _userRepository.GetByIdAsync(currentUserId);
 
         if (loggedUser == null)
         {
             return new ApiResult<GetDashboardSummaryResponseDto>(
                 InternalResultCode.UNLOGGED,
                 HttpStatusCode.Unauthorized,
+                null);
+        }
+
+        if (userId != currentUserId && !loggedUser.UserIsAdmin)
+        {
+            _logger.LogWarning("User {CurrentUserId} attempted to access dashboard for user {UserId} without permission.", currentUserId, userId);
+
+            return new ApiResult<GetDashboardSummaryResponseDto>(
+                InternalResultCode.NOT_ALLOWED_TO_GET_THIS_USER,
+                HttpStatusCode.Forbidden,
                 null);
         }
 
@@ -371,6 +381,15 @@ public class TransactionService : ITransactionService
             );
         }
 
+        if (!dto.IsValid())
+        {
+            return new ApiResult<TransactionDetailResponseDto>(
+                InternalResultCode.INVALID_INPUT,
+                HttpStatusCode.BadRequest,
+                null
+            );
+        }
+
         Transaction? transaction = await _transactionRepository.GetCompleteByIdAsync(transactionId);
 
         if (transaction == null || transaction.UserId != userId)
@@ -495,6 +514,17 @@ public class TransactionService : ITransactionService
             );
         }
 
+        if (dto.TransactionStatus != TransactionStatus.Received && dto.TransactionStatus != TransactionStatus.Disputed)
+        {
+            _logger.LogWarning("User {CurrentUserId} attempted an unsupported status transition to {NewStatus} for transaction {TransactionId}.", currentUserId, dto.TransactionStatus, transactionId);
+
+            return new ApiResult<TransactionDetailResponseDto>(
+                InternalResultCode.INVALID_INPUT,
+                HttpStatusCode.Conflict,
+                null
+            );
+        }
+
         _logger.LogInformation("Updating status of transaction {TransactionId} for user {UserId} to {NewStatus} by user {CurrentUserId}.", transactionId, userId, dto.TransactionStatus, currentUserId);
 
         transaction = await _transactionRepository.UpdateStatusAsync(transaction, dto.TransactionStatus, dto.TransactionActualReceivedPoints, dto.TransactionStatusEffectiveDate, currentUserId.ToString());
@@ -597,6 +627,13 @@ public class TransactionService : ITransactionService
                 HttpStatusCode.Unauthorized,
                 null);
         }
+
+        if (userId != currentUserId)
+            return new ApiResult<TransactionMediaDto>(
+                InternalResultCode.NOT_ALLOWED_TO_EDIT_USER,
+                HttpStatusCode.Forbidden,
+                null
+            );
 
         Transaction? transaction = await _transactionRepository.GetByIdAsync(transactionId, verifyDeleted: true);
 

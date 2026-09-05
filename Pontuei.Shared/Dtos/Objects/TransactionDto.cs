@@ -67,13 +67,13 @@ public class TransactionDetailResponseDto
     /// Points awarded per BRL 1.00 on the day of purchase.
     /// </summary>
     [JsonPropertyName("transactionPointsPerReal")]
-    public short TransactionPointsPerReal { get; set; }
+    public decimal TransactionPointsPerReal { get; set; }
 
     /// <summary>
     /// Estimated total points based on value × points-per-real.
     /// </summary>
     [JsonPropertyName("transactionEstimatedPoints")]
-    public int TransactionEstimatedPoints { get; set; }
+    public decimal TransactionEstimatedPoints { get; set; }
 
     /// <summary>
     /// Actual points credited by the program, once confirmed.
@@ -132,10 +132,10 @@ public class TransactionDto
     public decimal TransactionTotalValue { get; set; }
 
     [JsonPropertyName("transactionPointsPerReal")]
-    public short TransactionPointsPerReal { get; set; }
+    public decimal TransactionPointsPerReal { get; set; }
 
     [JsonPropertyName("transactionEstimatedPoints")]
-    public int TransactionEstimatedPoints { get; set; }
+    public decimal TransactionEstimatedPoints { get; set; }
 
     [JsonPropertyName("transactionActualReceivedPoints")]
     public decimal? TransactionActualReceivedPoints { get; set; }

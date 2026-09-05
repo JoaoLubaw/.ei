@@ -20,7 +20,7 @@ CREATE TABLE public.user_loyalty_program
 	loyalty_program_id integer NOT NULL,	-- FK to loyalty_program.
 
 	-- 1 = Favorite program card (shown as primary card on home).
-    -- 2 = Secund position
+    -- 2 = Second position
     -- 3 = Third position
 	-- 4 = Others
 	user_loyalty_program_display_order smallint NOT NULL   DEFAULT 0,	-- Visual ordering of the program card in the user wallet. Lower values appear first.
@@ -82,10 +82,6 @@ COMMENT ON COLUMN public.user_loyalty_program.loyalty_program_id
 
 COMMENT ON COLUMN public.user_loyalty_program.user_loyalty_program_display_order
 	IS 'Visual ordering of the program card in the user wallet. Lower values appear first.'
-;
-
-COMMENT ON COLUMN public.user_loyalty_program.user_loyalty_program_is_favorite
-	IS 'Whether this is the user preferred program (shown as primary card on home).'
 ;
 
 COMMENT ON COLUMN public.user_loyalty_program.row_creation_time

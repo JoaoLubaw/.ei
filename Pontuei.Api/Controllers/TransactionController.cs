@@ -50,7 +50,7 @@ public class TransactionController : PontueiControllerBase
 
         try
         {
-            ApiResult<GetDashboardSummaryResponseDto> apiResult = await _transactionService.GetDashboardSummaryAsync(userId);
+            ApiResult<GetDashboardSummaryResponseDto> apiResult = await _transactionService.GetDashboardSummaryAsync(userId, currentUserId.Value);
             return ToActionResult(apiResult);
         }
         catch (Exception ex)
