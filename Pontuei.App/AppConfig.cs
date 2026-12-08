@@ -14,7 +14,8 @@ public static class AppConfig
     {
         try
         {
-            using Stream stream = FileSystem.OpenAppPackageFileAsync("appsettings.Local.json").Result;
+            // Runs once at startup, before the UI exists; Task.Run avoids blocking on a captured context.
+            using Stream stream = Task.Run(() => FileSystem.OpenAppPackageFileAsync("appsettings.Local.json")).GetAwaiter().GetResult();
             using StreamReader reader = new StreamReader(stream);
             string json = reader.ReadToEnd();
             _doc = JsonDocument.Parse(json);
