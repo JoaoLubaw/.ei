@@ -1,38 +1,34 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <!-- TFM limpo para que o SDK injete as referências do MAUI corretamente -->
-    <TargetFrameworks>net10.0-android;net10.0-ios;net10.0-maccatalyst</TargetFrameworks>    
-    <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net10.0-windows10.0.19041.0</TargetFrameworks>    
-    
-    <AssetTargetFallback>$(AssetTargetFallback);net9.0-android;net9.0-ios;net9.0</AssetTargetFallback>
+    <!-- Android only (Firebase Auth/Messaging and the Google sign-in flow are Android-specific). -->
+    <TargetFramework>net10.0-android</TargetFramework>
+    <AssetTargetFallback>$(AssetTargetFallback);net9.0-android;net9.0</AssetTargetFallback>
     <OutputType>Exe</OutputType>
     <RootNamespace>Pontuei.App</RootNamespace>
     <UseMaui>true</UseMaui>
     <SingleProject>true</SingleProject>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    
+
     <!-- Display name -->
     <ApplicationTitle>.ei</ApplicationTitle>
-    <ApplicationId>com.companyname.pontuei.app</ApplicationId>
+    <!-- Must match "package_name" in google-services.json -->
+    <ApplicationId>com.pontuei.app</ApplicationId>
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
     <ApplicationVersion>1</ApplicationVersion>
-    <WindowsPackageType>None</WindowsPackageType>
-    
-    <!-- Validações de plataforma -->
-    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-ios'))">15.0</SupportedOSPlatformVersion>
-    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-maccatalyst'))">15.0</SupportedOSPlatformVersion>
-    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-android'))">24.0</SupportedOSPlatformVersion>
-    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-windows'))">10.0.17763.0</SupportedOSPlatformVersion>
-    <TargetPlatformMinVersion Condition="$(TargetFramework.Contains('-windows'))">10.0.17763.0</TargetPlatformMinVersion>
-    <SupportedOSPlatformVersion Condition="$(TargetFramework.Contains('-tizen'))">6.5</SupportedOSPlatformVersion>
+
+    <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+
+  <!-- Release builds produce an installable APK (Firebase App Distribution), not an AAB. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
   </PropertyGroup>
 
   <ItemGroup>
     <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundScale="0.65" Color="#202124" />
-    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#202124" BaseSize="80,80" />    
+    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#202124" BaseSize="80,80" />
     <MauiImage Include="Resources\Images\*" />
-    <MauiImage Update="Resources\Images\dotnet_bot.png" Resize="True" BaseSize="300,185" />
     <MauiFont Include="Resources\Fonts\*" />
     <MauiFont Include="Resources\Fonts\**\*.ttf" />
     <MauiFont Include="Resources\Fonts\**\*.otf" />
@@ -46,6 +42,9 @@
     <PackageReference Include="FFImageLoading.Maui" />
     <PackageReference Include="Microsoft.Extensions.Http" />
     <PackageReference Include="Microsoft.Extensions.Logging.Debug" />
+    <PackageReference Include="Plugin.Firebase.CloudMessaging" />
+    <PackageReference Include="Plugin.Firebase.Auth" />
+    <PackageReference Include="Xamarin.Google.Android.Libraries.Identity.GoogleId" />
   </ItemGroup>
 
   <ItemGroup>
@@ -53,31 +52,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Generated per environment (gitignored): see appsettings.Template.json -->
     <MauiAsset Include="appsettings.Local.json" LogicalName="appsettings.Local.json" />
-  </ItemGroup>
-
-  <!-- Isolamento das plataformas para não misturar iOS/Win no Android -->
-  <ItemGroup Condition="$(TargetFramework.StartsWith('net10.0-android')) == false">
-    <Compile Remove="Platforms\Android\**\*.cs" />
-  </ItemGroup>
-  <ItemGroup Condition="$(TargetFramework.StartsWith('net10.0-ios')) == false">
-    <Compile Remove="Platforms\iOS\**\*.cs" />
-  </ItemGroup>
-  <ItemGroup Condition="$(TargetFramework.StartsWith('net10.0-maccatalyst')) == false">
-    <Compile Remove="Platforms\MacCatalyst\**\*.cs" />
-  </ItemGroup>
-  <ItemGroup Condition="$(TargetFramework.StartsWith('net10.0-windows')) == false">
-    <Compile Remove="Platforms\Windows\**\*.cs" />
-    <Manifest Remove="Platforms\Windows\**\*" />
-    <AppxManifest Remove="Platforms\Windows\**\*" />
-  </ItemGroup>
-  <ItemGroup Condition="$(TargetFramework.StartsWith('net10.0-tizen')) == false">
-    <Compile Remove="Platforms\Tizen\**\*.cs" />
-  </ItemGroup>
-  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
-      <PackageReference Include="Plugin.Firebase.CloudMessaging" />
-      <PackageReference Include="Plugin.Firebase.Auth" />
-      <PackageReference Include="Xamarin.Google.Android.Libraries.Identity.GoogleId" />
-      <GoogleServicesJson Include="google-services.json" />
+    <!-- Firebase project config (gitignored): read by the Firebase SDK at startup -->
+    <GoogleServicesJson Include="google-services.json" />
   </ItemGroup>
 </Project>
