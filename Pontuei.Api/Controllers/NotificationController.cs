@@ -145,4 +145,36 @@ public class NotificationController : PontueiControllerBase
             return HandleException(ex, nameof(MarkAsRead));
         }
     }
+
+    /// <summary>
+    /// [ADMIN / TEST] Creates a notification for a user (optionally linked to one of their transactions)
+    /// and pushes it to their devices.
+    /// </summary>
+    /// <response code="201">Notification created.</response>
+    /// <response code="401">Requires session authentication.</response>
+    /// <response code="403">Caller is not an admin.</response>
+    /// <response code="404">Target user or transaction not found.</response>
+    [ProducesResponseType(StatusCodes.Status201Created, Type = typeof(NotificationDto))]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized, Type = typeof(ErrorApiResult))]
+    [ProducesResponseType(StatusCodes.Status403Forbidden, Type = typeof(ErrorApiResult))]
+    [ProducesResponseType(StatusCodes.Status404NotFound, Type = typeof(ErrorApiResult))]
+    [HttpPost("test/notifications/send")]
+    public async Task<ActionResult<NotificationDto>> SendTestNotification(
+        [FromQuery] Guid userId,
+        [FromQuery] Guid? transactionId)
+    {
+        Guid? currentUserId = CurrentUserId();
+        if (currentUserId is null) return Unauthorized();
+
+        try
+        {
+            ApiResult<NotificationDto> apiResult =
+                await _notificationService.SendTestNotificationAsync(userId, transactionId, currentUserId.Value);
+            return ToActionResult(apiResult);
+        }
+        catch (Exception ex)
+        {
+            return HandleException(ex, nameof(SendTestNotification));
+        }
+    }
 }

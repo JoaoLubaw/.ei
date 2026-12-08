@@ -42,4 +42,6 @@ public interface INotificationService
     /// Returns the count of unread notifications for the user.
     /// </summary>
     Task<ApiResult<int>> GetUnreadCountAsync(Guid userId, Guid currentUserId);
+
+    Task<ApiResult<NotificationDto>> SendTestNotificationAsync(Guid userId, Guid? transactionId, Guid currentUserId);
 }

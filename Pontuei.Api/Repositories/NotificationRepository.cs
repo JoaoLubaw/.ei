@@ -82,10 +82,13 @@ public class NotificationRepository : BaseRepository, INotificationRepository
     /// </summary>
     public Task MarkAsReadAsync(Notification notification, string readBy)
     {
-        _dbContext.Attach(notification);
+        EnsureTracked(notification);
 
         notification.NotificationIsRead = true;
         _dbContext.Entry(notification).Property(n => n.NotificationIsRead).IsModified = true;
+
+        notification.NotificationReadAt ??= DateTime.UtcNow;
+        _dbContext.Entry(notification).Property(n => n.NotificationReadAt).IsModified = true;
 
         notification.UpdateTime = DateTime.UtcNow;
         _dbContext.Entry(notification).Property(n => n.UpdateTime).IsModified = true;
@@ -106,6 +109,7 @@ public class NotificationRepository : BaseRepository, INotificationRepository
                 .Where(n => n.UserId == userId && !n.NotificationIsRead && !n.IsDeleted)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(n => n.NotificationIsRead, true)
+                    .SetProperty(n => n.NotificationReadAt, DateTime.UtcNow)
                     .SetProperty(n => n.UpdateTime, DateTime.UtcNow)
                     .SetProperty(n => n.UpdateUser, readBy));
     }
