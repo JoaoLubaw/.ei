@@ -5,6 +5,7 @@ using Pontuei.Shared.Dtos.Objects;
 using Pontuei.Shared.Dtos.Requests;
 using Pontuei.Shared.Dtos.Responses;
 using Pontuei.Shared.Enums;
+using Pontuei.Api.Commons;
 using Pontuei.Api.Interfaces.Repositories;
 using Pontuei.Api.Interfaces.Services;
 using Pontuei.Api.Models;
@@ -54,6 +55,8 @@ public class UserLoyaltyProgramService : IUserLoyaltyProgramService
                 null);
         }
 
+        (dto.Page, dto.Size) = Pagination.Normalize(dto.Page, dto.Size);
+
         IQueryable<UserLoyaltyProgram> query = _userLoyaltyProgramRepository.GetByUserIdAsync(userId);
 
         if (dto.Filters != null)
@@ -95,8 +98,8 @@ public class UserLoyaltyProgramService : IUserLoyaltyProgramService
             .ToList();
 
         int totalElements = mergedList.Count;
-        int totalPages = (int)Math.Ceiling((double)totalElements / dto.Size);
-        int skip = (dto.Page - 1) * dto.Size;
+        int totalPages = Pagination.TotalPages(totalElements, dto.Size);
+        int skip = Pagination.Skip(dto.Page, dto.Size);
 
         List<UserLoyaltyProgramDto> pagedList = mergedList.Skip(skip).Take(dto.Size).ToList();
 
@@ -148,9 +151,9 @@ public class UserLoyaltyProgramService : IUserLoyaltyProgramService
                 null);
         }
 
-        UserLoyaltyProgram? existingEnrollment = await _userLoyaltyProgramRepository.GetAsync(userId, dto.LoyaltyProgramId);
+        UserLoyaltyProgram? existingEnrollment = await _userLoyaltyProgramRepository.GetAsync(userId, dto.LoyaltyProgramId, includeDeleted: true);
 
-        if (existingEnrollment != null)
+        if (existingEnrollment != null && !existingEnrollment.IsDeleted)
         {
             _logger.LogInformation("User {UserId} is already enrolled in loyalty program {ProgramId}.", userId, dto.LoyaltyProgramId);
 
@@ -160,7 +163,18 @@ public class UserLoyaltyProgramService : IUserLoyaltyProgramService
                 null);
         }
 
-        UserLoyaltyProgram newEnrollment = await _userLoyaltyProgramRepository.CreateAsync(dto, userId, currentUserId.ToString());
+        UserLoyaltyProgram newEnrollment;
+
+        if (existingEnrollment != null)
+        {
+            // (user, program) is UNIQUE: re-activate the soft-deleted row instead of inserting a new one.
+            await _userLoyaltyProgramRepository.RestoreAsync(existingEnrollment, dto.DisplayOrder, currentUserId.ToString());
+            newEnrollment = existingEnrollment;
+        }
+        else
+        {
+            newEnrollment = await _userLoyaltyProgramRepository.CreateAsync(dto, userId, currentUserId.ToString());
+        }
 
         bool saved = await _unitOfWork.CommitAsync();
 
@@ -217,33 +231,32 @@ public class UserLoyaltyProgramService : IUserLoyaltyProgramService
                 null);
         }
 
-        List<int> requestedIds = dto.Programs.Select(p => p.LoyaltyProgramId).Distinct().ToList();
-        foreach (int programId in requestedIds)
+        // A program listed twice would violate the (user, program) unique constraint.
+        dto.Programs = (dto.Programs ?? new List<CreateUserLoyaltyProgramRequestDto>())
+            .GroupBy(p => p.LoyaltyProgramId)
+            .Select(g => g.First())
+            .ToList();
+
+        List<int> requestedIds = dto.Programs.Select(p => p.LoyaltyProgramId).ToList();
+
+        int activeCount = await _loyaltyProgramRepository.GetAllAsync()
+            .Where(lp => requestedIds.Contains(lp.LoyaltyProgramId) && lp.LoyaltyProgramIsActive && !lp.IsDeleted)
+            .CountAsync();
+
+        if (activeCount != requestedIds.Count)
         {
-            LoyaltyProgram? program = await _loyaltyProgramRepository.GetByIdAsync(programId, VerifyActive: true);
-            if (program == null)
-            {
-                _logger.LogWarning("Bulk update failed: Program {ProgramId} is inactive or does not exist.", programId);
-                return new ApiResult<GetUserLoyaltyProgramsResponseDto>(
-                    InternalResultCode.ENTITY_NOT_FOUND,
-                    HttpStatusCode.NotFound,
-                    null);
-            }
+            _logger.LogWarning("Bulk update failed: one or more programs are inactive or do not exist.");
+            return new ApiResult<GetUserLoyaltyProgramsResponseDto>(
+                InternalResultCode.ENTITY_NOT_FOUND,
+                HttpStatusCode.NotFound,
+                null);
         }
 
         await _userLoyaltyProgramRepository.BulkUpdateAsync(targetUser, dto, currentUserId.ToString());
 
-        bool saved = await _unitOfWork.CommitAsync();
-
-        if (!saved)
-        {
-            _logger.LogError("Failed to save bulk update for user: {UserId}", userId);
-
-            return new ApiResult<GetUserLoyaltyProgramsResponseDto>(
-                InternalResultCode.DATABASE_CONNECTION,
-                HttpStatusCode.InternalServerError,
-                null);
-        }
+        // Saving the same list again changes no rows — that's a valid no-op, not a failure
+        // (real database errors surface as exceptions).
+        await _unitOfWork.CommitAsync();
 
         List<UserLoyaltyProgram> updatedList = await _userLoyaltyProgramRepository.GetByUserIdAsync(userId).ToListAsync();
 

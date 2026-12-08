@@ -22,7 +22,12 @@ public interface IUserLoyaltyProgramRepository
     /// Returns a single enrollment record, or <c>null</c> when the user
     /// is not enrolled in the given program.
     /// </summary>
-    Task<UserLoyaltyProgram?> GetAsync(Guid userId, int loyaltyProgramId);
+    Task<UserLoyaltyProgram?> GetAsync(Guid userId, int loyaltyProgramId, bool includeDeleted = false);
+
+    /// <summary>
+    /// Re-activates a soft-deleted enrollment with the given display order (not committed).
+    /// </summary>
+    Task RestoreAsync(UserLoyaltyProgram userLoyaltyProgram, short displayOrder, string updatedBy);
 
     /// <summary>
     /// Persists a new enrollment record and returns the saved entity.

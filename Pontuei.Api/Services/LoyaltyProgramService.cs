@@ -5,6 +5,7 @@ using Pontuei.Shared.Dtos;
 using Pontuei.Shared.Dtos.Objects;
 using Pontuei.Shared.Dtos.Requests;
 using Pontuei.Shared.Dtos.Responses;
+using Pontuei.Api.Commons;
 using Pontuei.Api.Interfaces.Repositories;
 using Pontuei.Api.Interfaces.Services;
 using Pontuei.Api.Models;
@@ -19,20 +20,17 @@ public class LoyaltyProgramService : ILoyaltyProgramService
     private readonly ILoyaltyProgramRepository _loyaltyProgramRepository;
     private readonly IUserRepository _userRepository;
     private readonly IUnitOfWork _unitOfWork;
-    private readonly IConfiguration _configuration;
     private readonly ILogger<LoyaltyProgramService> _logger;
 
     public LoyaltyProgramService(
         ILoyaltyProgramRepository loyaltyProgramRepository,
         IUserRepository userRepository,
         IUnitOfWork unitOfWork,
-        IConfiguration configuration,
         ILogger<LoyaltyProgramService> logger)
     {
         _loyaltyProgramRepository = loyaltyProgramRepository;
         _userRepository = userRepository;
         _unitOfWork = unitOfWork;
-        _configuration = configuration;
         _logger = logger;
     }
 
@@ -59,10 +57,6 @@ public class LoyaltyProgramService : ILoyaltyProgramService
                 HttpStatusCode.NotFound,
                 null);
         }
-
-        LoyaltyProgramDto programDto = program.Adapt<LoyaltyProgramDto>();
-
-        ResolveLogoUrl(programDto);
 
         return new ApiResult<LoyaltyProgramDto>(
             InternalResultCode.NO_ERROR,
@@ -98,21 +92,20 @@ public class LoyaltyProgramService : ILoyaltyProgramService
             query = query.Where(lp => lp.LoyaltyProgramIsActive == dto.Filters.LoyaltyProgramIsActive.Value);
         }
 
+        (dto.Page, dto.Size) = Pagination.Normalize(dto.Page, dto.Size);
+
         int totalElements = await query.CountAsync();
-        int totalPages = (int)Math.Ceiling((double)totalElements / dto.Size);
-        int skip = (dto.Page - 1) * dto.Size;
+        int totalPages = Pagination.TotalPages(totalElements, dto.Size);
+        int skip = Pagination.Skip(dto.Page, dto.Size);
 
         List<LoyaltyProgram> programs = await query
             .Skip(skip)
             .Take(dto.Size)
             .ToListAsync();
 
+        // Logo URLs are returned as storage-relative paths (/bucket/key), like every other endpoint;
+        // the app resolves them against its own public storage base URL.
         List<LoyaltyProgramDto> programsDtos = programs.Adapt<List<LoyaltyProgramDto>>();
-
-        foreach (LoyaltyProgramDto programDto in programsDtos)
-        {
-            ResolveLogoUrl(programDto);
-        }
 
         return new ApiResult<GetLoyaltyProgramsResponseDto>(
             InternalResultCode.NO_ERROR,
@@ -282,9 +275,8 @@ public class LoyaltyProgramService : ILoyaltyProgramService
     }
 
     /// <summary>
-    /// Soft-deletes a loyalty program from the catalogue.
+    /// Toggles the active/inactive state of a loyalty program (admin only).
     /// </summary>
-    /// <exception cref="KeyNotFoundException">Thrown when the program is not found.</exception>
     public async Task<ApiResult<bool>> ToggleActiveAsync(int loyaltyProgramId, Guid currentUserId)
     {
         User? loggedUser = await _userRepository.GetByIdAsync(currentUserId);
@@ -305,7 +297,8 @@ public class LoyaltyProgramService : ILoyaltyProgramService
                 false);
         }
 
-        LoyaltyProgram? program = await _loyaltyProgramRepository.GetByIdAsync(loyaltyProgramId, true);
+        // VerifyActive must be false here, otherwise an inactive program could never be re-activated.
+        LoyaltyProgram? program = await _loyaltyProgramRepository.GetByIdAsync(loyaltyProgramId, false);
         if (program == null)
         {
             return new ApiResult<bool>(
@@ -314,7 +307,7 @@ public class LoyaltyProgramService : ILoyaltyProgramService
                 false);
         }
 
-        await _loyaltyProgramRepository.ToggleActiveAsync(program, loggedUser.UserEmail);
+        await _loyaltyProgramRepository.ToggleActiveAsync(program, loggedUser.UserName);
 
         _logger.LogInformation("Loyalty program active status toggled: {ProgramId} by user: {UserId}. New status: {IsActive}", loyaltyProgramId, currentUserId, program.LoyaltyProgramIsActive);
 
@@ -325,15 +318,5 @@ public class LoyaltyProgramService : ILoyaltyProgramService
             HttpStatusCode.OK,
             program.LoyaltyProgramIsActive
         );
-    }
-
-    private void ResolveLogoUrl(LoyaltyProgramDto dto)
-    {
-        if (string.IsNullOrEmpty(dto.LoyaltyProgramLogoUrl)) return;
-        if (dto.LoyaltyProgramLogoUrl.StartsWith("http")) return;
-
-        string endpoint = _configuration["Storage:Endpoint"]!;
-        string path = dto.LoyaltyProgramLogoUrl.TrimStart('/');
-        dto.LoyaltyProgramLogoUrl = $"{endpoint.TrimEnd('/')}/{path}";
     }
 }

@@ -24,11 +24,31 @@ public class UserLoyaltyProgramRepository : BaseRepository, IUserLoyaltyProgramR
             .OrderBy(ulp => ulp.UserLoyaltyProgramDisplayOrder);
     }
 
-    public async Task<UserLoyaltyProgram?> GetAsync(Guid userId, int loyaltyProgramId)
+    public async Task<UserLoyaltyProgram?> GetAsync(Guid userId, int loyaltyProgramId, bool includeDeleted = false)
     {
         return await _dbContext.UserLoyaltyPrograms
             .Include(ulp => ulp.LoyaltyProgram)
-            .FirstOrDefaultAsync(ulp => ulp.UserId == userId && ulp.LoyaltyProgramId == loyaltyProgramId && !ulp.IsDeleted);
+            .FirstOrDefaultAsync(ulp => ulp.UserId == userId && ulp.LoyaltyProgramId == loyaltyProgramId && (includeDeleted || !ulp.IsDeleted));
+    }
+
+    /// <summary>
+    /// Re-activates a soft-deleted enrollment (the (user, program) pair is UNIQUE, so a new row can't be inserted).
+    /// </summary>
+    public Task RestoreAsync(UserLoyaltyProgram userLoyaltyProgram, short displayOrder, string updatedBy)
+    {
+        EnsureTracked(userLoyaltyProgram);
+
+        userLoyaltyProgram.IsDeleted = false;
+        userLoyaltyProgram.UserLoyaltyProgramDisplayOrder = displayOrder;
+        userLoyaltyProgram.UpdateTime = DateTime.UtcNow;
+        userLoyaltyProgram.UpdateUser = updatedBy;
+
+        _dbContext.Entry(userLoyaltyProgram).Property(ulp => ulp.IsDeleted).IsModified = true;
+        _dbContext.Entry(userLoyaltyProgram).Property(ulp => ulp.UserLoyaltyProgramDisplayOrder).IsModified = true;
+        _dbContext.Entry(userLoyaltyProgram).Property(ulp => ulp.UpdateTime).IsModified = true;
+        _dbContext.Entry(userLoyaltyProgram).Property(ulp => ulp.UpdateUser).IsModified = true;
+
+        return Task.CompletedTask;
     }
 
     public Task<UserLoyaltyProgram> CreateAsync(CreateUserLoyaltyProgramRequestDto dto, Guid userId, string createdBy)
@@ -51,7 +71,6 @@ public class UserLoyaltyProgramRepository : BaseRepository, IUserLoyaltyProgramR
 
         // 1. Fetch ALL existing enrollments (including deleted ones) to prevent unique constraint errors upon re-insertion
         List<UserLoyaltyProgram> allExistingEnrollments = await _dbContext.UserLoyaltyPrograms
-            .IgnoreQueryFilters()
             .Where(ulp => ulp.UserId == user.UserId)
             .ToListAsync();
 
@@ -160,7 +179,7 @@ public class UserLoyaltyProgramRepository : BaseRepository, IUserLoyaltyProgramR
 
     public Task DeleteAsync(UserLoyaltyProgram userLoyaltyProgram, string deletedBy)
     {
-        _dbContext.Attach(userLoyaltyProgram);
+        EnsureTracked(userLoyaltyProgram);
         userLoyaltyProgram.IsDeleted = true;
         _dbContext.Entry(userLoyaltyProgram).Property(ulp => ulp.IsDeleted).IsModified = true;
         userLoyaltyProgram.UpdateTime = DateTime.UtcNow;
