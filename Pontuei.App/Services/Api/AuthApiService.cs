@@ -38,7 +38,9 @@ public class AuthApiService
         ApiResponse<LoginResponseDto> response = await _api.PostAsync<LoginResponseDto>("auth/login", request, true);
 
         if (response.IsSuccess && response.Data != null)
+        {
             await AuthService.SaveSessionAsync(response.Data);
+        }
 
         return response;
     }
@@ -53,7 +55,9 @@ public class AuthApiService
         ApiResponse<LoginResponseDto> response = await _api.PostAsync<LoginResponseDto>("auth/login/google", request);
 
         if (response.IsSuccess && response.Data != null)
+        {
             await AuthService.SaveSessionAsync(response.Data);
+        }
 
         return response;
     }
@@ -68,7 +72,9 @@ public class AuthApiService
         ApiResponse<LoginResponseDto> response = await _api.PostAsync<LoginResponseDto>("auth/register", request, true);
 
         if (response.IsSuccess && response.Data != null)
+        {
             await AuthService.SaveSessionAsync(response.Data);
+        }
 
         return response;
     }
@@ -80,7 +86,8 @@ public class AuthApiService
         if (sessionId is null)
             return ApiResponse<EmptyDto>.Fail(System.Net.HttpStatusCode.BadRequest, "Sessão não encontrada.");
 
-        return await _api.PatchAsync<EmptyDto>($"sessions/{sessionId}/push-token", request);
+        // Best effort, in background: never show errors to the user.
+        return await _api.PutAsync<EmptyDto>($"auth/sessions/{sessionId}/push-token", request, suppressToast: true);
     }
 
     // ── Token lifecycle ───────────────────────────────────────────────────
@@ -98,7 +105,9 @@ public class AuthApiService
         ApiResponse<LoginResponseDto> response = await _api.PostAsync<LoginResponseDto>("auth/refresh", request, true);
 
         if (response.IsSuccess && response.Data != null)
+        {
             await AuthService.SaveSessionAsync(response.Data);
+        }
 
         return response;
     }

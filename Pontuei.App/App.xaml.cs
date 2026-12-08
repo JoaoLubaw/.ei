@@ -1,12 +1,16 @@
+using Plugin.Firebase.CloudMessaging;
 using Pontuei.App.Services;
 
 namespace Pontuei.App;
 
 public partial class App : Application
 {
-    public App()
+    private readonly AuthApiService _authApi;
+
+    public App(AuthApiService authApi)
     {
-        // Captura exceções não tratadas antes do crash
+        _authApi = authApi;
+
         AppDomain.CurrentDomain.UnhandledException += (sender, e) =>
         {
             var ex = e.ExceptionObject as Exception;
@@ -30,14 +34,15 @@ public partial class App : Application
     protected override async void OnStart()
     {
         base.OnStart();
-        try
-        {
-            await AuthService.InitializeAsync();
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"[AuthService] Falhou na init: {ex.Message}");
-            // Continua mesmo assim — estamos mockando
-        }
+
+        // Firebase rotates FCM tokens from time to time: keep the API in sync.
+        CrossFirebaseCloudMessaging.Current.TokenChanged += async (_, e) =>
+            await AuthService.RegisterPushTokenAsync(_authApi, requestPermission: false, knownToken: e.Token);
+
+        await AuthService.InitializeAsync();
+
+        // Already logged in (session restored): refresh this device's push token on the server.
+        if (AuthService.IsAuthenticated)
+            await AuthService.RegisterPushTokenAsync(_authApi, requestPermission: false);
     }
 }

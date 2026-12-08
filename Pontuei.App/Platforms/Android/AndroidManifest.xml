@@ -1,13 +1,21 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- allowBackup=false: Android auto-backup would restore SecureStorage (tokens) encrypted with
+         a key that doesn't exist on the new install, which breaks SecureStorage. -->
     <application
         android:networkSecurityConfig="@xml/network_security_config"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/appicon"
         android:roundIcon="@mipmap/appicon_round"
-        android:supportsRtl="true"
-        android:usesCleartextTraffic="true">
-        
+        android:supportsRtl="true">
+
+        <!-- Channel used by Firebase for notifications received while the app is in background
+             (created in MainActivity.CreateNotificationChannelIfNeeded). -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="pontuei_default_channel" />
+
+        <!-- Required by Plugin.Firebase.CloudMessaging (see the plugin's Android setup). -->
         <receiver
             android:name="com.google.firebase.iid.FirebaseInstanceIdInternalReceiver"
             android:exported="false" />
