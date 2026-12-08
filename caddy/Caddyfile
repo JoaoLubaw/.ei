@@ -3,7 +3,7 @@ api.pontoei.app {
 }
 
 storage.pontoei.app {
-    reverse_proxy pontuei-minio:9000
+    reverse_proxy pontuei-storage:8333
 }
 
 seq.pontoei.app {
