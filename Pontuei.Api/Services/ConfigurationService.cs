@@ -7,6 +7,7 @@ using Pontuei.Shared.Dtos.Requests;
 using Pontuei.Shared.Dtos.Responses;
 using Pontuei.Api.Interfaces;
 
+using Pontuei.Api.Commons;
 using Pontuei.Api.Interfaces.Repositories;
 using Pontuei.Api.Interfaces.Services;
 
@@ -118,12 +119,14 @@ public class ConfigurationService : IConfigurationService
             );
         }
 
-        IQueryable<Configuration> query = _configurationRepository.GetAll();
+        (dto.Page, dto.Size) = Pagination.Normalize(dto.Page, dto.Size);
+
+        IQueryable<Configuration> query = _configurationRepository.GetAll().OrderBy(c => c.ConfigurationName);
         query = ApplyFilters(query, dto.Filters);
 
         int totalElements = await query.CountAsync();
-        int totalPages = (int)Math.Ceiling((double)totalElements / dto.Size);
-        int skip = (dto.Page - 1) * dto.Size;
+        int totalPages = Pagination.TotalPages(totalElements, dto.Size);
+        int skip = Pagination.Skip(dto.Page, dto.Size);
 
         List<Configuration> configurations = await query
             .Skip(skip)
@@ -223,6 +226,15 @@ public class ConfigurationService : IConfigurationService
             );
         }
 
+        if (dto.ConfigurationValue != null && !IsValidValue(dto.ConfigurationValue, configuration.ConfigurationType))
+        {
+            return new ApiResult<ConfigurationDto>(
+                InternalResultCode.INVALID_TYPE,
+                HttpStatusCode.BadRequest,
+                null
+            );
+        }
+
         _logger.LogInformation("Updating configuration with ID {ConfigurationId} for user {UserId}.", configurationId, CurrentUserId);
 
         Configuration updatedConfiguration = await _configurationRepository.UpdateAsync(configuration, dto, loggedUser.UserName);
@@ -237,6 +249,21 @@ public class ConfigurationService : IConfigurationService
     }
 
     /// <summary>
+    /// Checks that <paramref name="value"/> can be parsed as <paramref name="type"/>, so a bad admin edit
+    /// can't silently break consumers (e.g. the overdue job schedule).
+    /// </summary>
+    private static bool IsValidValue(string value, Pontuei.Shared.Enums.ConfigurationType type) => type switch
+    {
+        Pontuei.Shared.Enums.ConfigurationType.Number => int.TryParse(value, out int number) && number > 0,
+        Pontuei.Shared.Enums.ConfigurationType.Decimal => decimal.TryParse(value, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out _),
+        Pontuei.Shared.Enums.ConfigurationType.Boolean => bool.TryParse(value, out _),
+        Pontuei.Shared.Enums.ConfigurationType.Date => DateOnly.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out _),
+        Pontuei.Shared.Enums.ConfigurationType.Url => Uri.TryCreate(value, UriKind.Absolute, out _),
+        Pontuei.Shared.Enums.ConfigurationType.Time => TimeOnly.TryParse(value, System.Globalization.CultureInfo.InvariantCulture, out _),
+        _ => !string.IsNullOrWhiteSpace(value)
+    } && value.Length <= 256;
+
+    /// <summary>
     /// Returns the JWT expiration time in minutes, as configured in the <c>configuration</c> table.
     /// </summary>
     /// <returns></returns>
@@ -247,6 +274,7 @@ public class ConfigurationService : IConfigurationService
 
         if (configuration != null && configuration.ConfigurationValue != null
             && int.TryParse(configuration.ConfigurationValue, out int jwtExpirationMinutes)
+            && jwtExpirationMinutes > 0
         )
         {
             return jwtExpirationMinutes;
