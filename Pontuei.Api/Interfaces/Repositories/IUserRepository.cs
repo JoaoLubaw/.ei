@@ -20,7 +20,7 @@ public interface IUserRepository
     /// Returns the user whose <c>user_email</c> matches <paramref name="email"/> (case-insensitive),
     /// or <c>null</c> if no record is found.
     /// </summary>
-    Task<User?> GetByEmailAsync(string email, bool verifyNotDeleted = false);
+    Task<User?> GetByEmailAsync(string email, bool verifyNotDeleted = true);
 
     /// <summary>
     /// Returns the user whose <c>user_google_id</c> matches <paramref name="googleId"/>,

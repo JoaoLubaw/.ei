@@ -102,4 +102,7 @@ public class User : BaseEntity
     /// </summary>
     [Column("user_is_admin"), DataMember]
     public bool UserIsAdmin { get; set; }
+
+    [IgnoreDataMember]
+    public virtual ICollection<UserSession> UserSessions { get; set; } = new List<UserSession>();
 }

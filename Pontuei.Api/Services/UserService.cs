@@ -1,8 +1,8 @@
 using System.Net;
 using Mapster;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Distributed;
 
+using Pontuei.Api.Commons;
 using Pontuei.Shared.Dtos.Objects;
 using Pontuei.Shared.Dtos.Requests;
 using Pontuei.Shared.Dtos.Responses;
@@ -16,13 +16,13 @@ namespace Pontuei.Api.Services;
 
 public class UserService : IUserService
 {
+    private static readonly TimeSpan CodeLifetime = TimeSpan.FromMinutes(15);
+
     private readonly IUserRepository _userRepository;
     private readonly IVerificationCodeRepository _verificationCodeRepository;
     private readonly IUserSessionRepository _userSessionRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IEmailService _emailService;
-    private readonly ITokenService _tokenService;
-    private readonly IDistributedCache _cache;
     private readonly ILogger<UserService> _logger;
 
     public UserService(
@@ -31,8 +31,6 @@ public class UserService : IUserService
         IUserSessionRepository userSessionRepository,
         IUnitOfWork unitOfWork,
         IEmailService emailService,
-        ITokenService tokenService,
-        IDistributedCache cache,
         ILogger<UserService> logger)
     {
         _userRepository = userRepository;
@@ -40,36 +38,23 @@ public class UserService : IUserService
         _userSessionRepository = userSessionRepository;
         _unitOfWork = unitOfWork;
         _emailService = emailService;
-        _tokenService = tokenService;
-        _cache = cache;
         _logger = logger;
     }
 
     /// <summary>
-    /// Returns a paginated list of users matching the given filter criteria.
+    /// Returns a paginated list of users (admin). Non-admins only get their own record.
     /// </summary>
-    /// <param name="dto"></param>
-    /// <param name="currentUserId"></param>
-    /// <returns></returns>
     public async Task<ApiResult<GetUsersResponseDto>> GetUsers(GetUsersRequestDto dto, Guid currentUserId)
     {
         User? loggedUser = await _userRepository.GetByIdAsync(currentUserId);
 
         if (loggedUser == null)
         {
-            _logger.LogWarning("User with ID {UserId} not found.", currentUserId);
-
-            return new ApiResult<GetUsersResponseDto>(
-                InternalResultCode.UNLOGGED,
-                HttpStatusCode.Unauthorized,
-                null
-            );
+            return new ApiResult<GetUsersResponseDto>(InternalResultCode.UNLOGGED, HttpStatusCode.Unauthorized, null);
         }
 
         if (!loggedUser.UserIsAdmin)
         {
-            _logger.LogWarning("User with ID {UserId} attempted to access user list without admin privileges. Returned only their own information.", currentUserId);
-
             return new ApiResult<GetUsersResponseDto>(
                 InternalResultCode.NO_ERROR,
                 HttpStatusCode.OK,
@@ -77,24 +62,20 @@ public class UserService : IUserService
                 {
                     TotalElements = 1,
                     TotalPages = 1,
-                    Users = new List<UserDto>
-                    {
-                        loggedUser.Adapt<UserDto>()
-                    }
+                    Users = new List<UserDto> { loggedUser.Adapt<UserDto>() }
                 }
             );
         }
 
-        IQueryable<User> query = _userRepository.GetAllUsers();
-        query = ApplyFilters(query, dto);
+        (dto.Page, dto.Size) = Pagination.Normalize(dto.Page, dto.Size);
+
+        IQueryable<User> query = ApplyFilters(_userRepository.GetAllUsers(), dto);
 
         int totalElements = await query.CountAsync();
-        int totalPages = (int)Math.Ceiling((double)totalElements / dto.Size);
-        int skip = (dto.Page - 1) * dto.Size;
 
         List<User> users = await query
             .OrderBy(u => u.UserName)
-            .Skip(skip)
+            .Skip(Pagination.Skip(dto.Page, dto.Size))
             .Take(dto.Size)
             .ToListAsync();
 
@@ -104,55 +85,42 @@ public class UserService : IUserService
             new GetUsersResponseDto
             {
                 TotalElements = totalElements,
-                TotalPages = totalPages,
+                TotalPages = Pagination.TotalPages(totalElements, dto.Size),
                 Users = users.Adapt<List<UserDto>>()
             }
         );
     }
 
-    IQueryable<User> ApplyFilters(IQueryable<User> query, GetUsersRequestDto dto)
+    private static IQueryable<User> ApplyFilters(IQueryable<User> query, GetUsersRequestDto dto)
     {
-        if (dto.Filters != null)
-        {
-            if (dto.Filters.UserId.HasValue)
-            {
-                query = query.Where(u => u.UserId == dto.Filters.UserId.Value);
-            }
+        UserFiltersDto? filters = dto.Filters;
 
-            if (!string.IsNullOrEmpty(dto.Filters.UserEmail))
-            {
-                query = query.Where(p => p.UserEmail != null &&
-                    EF.Functions.ILike(p.UserEmail, dto.Filters.UserEmail + "%"));
-            }
+        if (filters == null)
+            return query;
 
-            if (!string.IsNullOrEmpty(dto.Filters.UserName))
-            {
-                query = query.Where(p => p.UserName != null &&
-                    EF.Functions.ILike(p.UserName, dto.Filters.UserName + "%"));
-            }
+        if (filters.UserId.HasValue)
+            query = query.Where(u => u.UserId == filters.UserId.Value);
 
-            if (!string.IsNullOrEmpty(dto.Filters.UserPhoneNumber))
-            {
-                query = query.Where(p => p.UserPhoneNumber != null &&
-                    EF.Functions.ILike(p.UserPhoneNumber, dto.Filters.UserPhoneNumber + "%"));
-            }
+        if (!string.IsNullOrEmpty(filters.UserEmail))
+            query = query.Where(p => EF.Functions.ILike(p.UserEmail, filters.UserEmail + "%"));
 
-            if (dto.Filters.UserIsAdmin.HasValue)
-            {
-                query = query.Where(u => u.UserIsAdmin == dto.Filters.UserIsAdmin.Value);
-            }
+        if (!string.IsNullOrEmpty(filters.UserName))
+            query = query.Where(p => EF.Functions.ILike(p.UserName, filters.UserName + "%"));
 
-            if (dto.Filters.UserEmailVerified.HasValue)
-            {
-                query = query.Where(u => u.UserEmailVerified == dto.Filters.UserEmailVerified.Value);
-            }
-        }
+        if (!string.IsNullOrEmpty(filters.UserPhoneNumber))
+            query = query.Where(p => p.UserPhoneNumber != null && EF.Functions.ILike(p.UserPhoneNumber, filters.UserPhoneNumber + "%"));
+
+        if (filters.UserIsAdmin.HasValue)
+            query = query.Where(u => u.UserIsAdmin == filters.UserIsAdmin.Value);
+
+        if (filters.UserEmailVerified.HasValue)
+            query = query.Where(u => u.UserEmailVerified == filters.UserEmailVerified.Value);
 
         return query;
     }
 
     /// <summary>
-    /// Returns a user summary by ID, or <c>null</c> when not found.
+    /// Returns a user summary by ID (self or admin), including a pending e-mail change if any.
     /// </summary>
     public async Task<ApiResult<UserDto>> GetByIdAsync(Guid userId, Guid currentUserId)
     {
@@ -160,26 +128,21 @@ public class UserService : IUserService
 
         if (loggedUser == null)
         {
-            _logger.LogWarning("User with ID {UserId} not found.", currentUserId);
-
-            return new ApiResult<UserDto>(
-                InternalResultCode.UNLOGGED,
-                HttpStatusCode.Unauthorized,
-                null
-            );
+            return new ApiResult<UserDto>(InternalResultCode.UNLOGGED, HttpStatusCode.Unauthorized, null);
         }
 
-        User? user = await _userRepository.GetByIdAsync(userId);
+        if (!loggedUser.UserIsAdmin && loggedUser.UserId != userId)
+        {
+            _logger.LogWarning("User {UserId} attempted to access user {TargetUserId} without permission.", currentUserId, userId);
+
+            return new ApiResult<UserDto>(InternalResultCode.NOT_ALLOWED_TO_GET_THIS_USER, HttpStatusCode.Forbidden, null);
+        }
+
+        User? user = userId == currentUserId ? loggedUser : await _userRepository.GetByIdAsync(userId);
 
         if (user == null)
         {
-            _logger.LogWarning("User with ID {UserId} not found.", userId);
-
-            return new ApiResult<UserDto>(
-                InternalResultCode.ENTITY_NOT_FOUND,
-                HttpStatusCode.NotFound,
-                null
-            );
+            return new ApiResult<UserDto>(InternalResultCode.ENTITY_NOT_FOUND, HttpStatusCode.NotFound, null);
         }
 
         VerificationCode? pendingCode = await _verificationCodeRepository.GetPendingAsync(
@@ -188,37 +151,15 @@ public class UserService : IUserService
         );
 
         UserDto userDto = user.Adapt<UserDto>();
+        userDto.PendingEmail = pendingCode?.VerificationCodePayload;
 
-        if (pendingCode != null)
-        {
-            userDto.PendingEmail = pendingCode.VerificationCodePayload;
-        }
-
-        if (!loggedUser.UserIsAdmin && loggedUser.UserId != userId)
-        {
-            _logger.LogWarning("User with ID {UserId} attempted to access user {TargetUserId} without permission.", currentUserId, userId);
-
-            return new ApiResult<UserDto>(
-                InternalResultCode.NOT_ALLOWED_TO_GET_THIS_USER,
-                HttpStatusCode.Forbidden,
-                null
-            );
-        }
-
-        return new ApiResult<UserDto>(
-            InternalResultCode.NO_ERROR,
-            HttpStatusCode.OK,
-            userDto
-        );
-
+        return new ApiResult<UserDto>(InternalResultCode.NO_ERROR, HttpStatusCode.OK, userDto);
     }
 
     /// <summary>
-    /// Registers a new user account from the "Nova conta" screen.
-    /// Validates uniqueness, hashes the password, persists the user,
-    /// and dispatches the e-mail verification code.
+    /// Registers a new account. The verification e-mail is best-effort: if it fails, the account is
+    /// still created (the user can ask for a new code), so a retry never hits "e-mail already taken".
     /// </summary>
-    /// <exception cref="InvalidOperationException">Thrown when the e-mail is already registered.</exception>
     public async Task<ApiResult<UserDto>> RegisterAsync(CreateUserRequestDto dto, Guid? currentUserId)
     {
         if (currentUserId != null)
@@ -227,84 +168,59 @@ public class UserService : IUserService
 
             if (loggedUser == null || !loggedUser.UserIsAdmin)
             {
-                _logger.LogWarning("User with ID {UserId} attempted to register a new user without admin privileges.", currentUserId);
-
-                return new ApiResult<UserDto>(
-                    InternalResultCode.NOT_ADMIN,
-                    HttpStatusCode.Forbidden,
-                    null
-                );
+                return new ApiResult<UserDto>(InternalResultCode.NOT_ADMIN, HttpStatusCode.Forbidden, null);
             }
         }
 
         if (!dto.IsValid())
         {
-            return new ApiResult<UserDto>(
-                InternalResultCode.MISSING_INFORMATION,
-                HttpStatusCode.BadRequest,
-                null);
+            return new ApiResult<UserDto>(InternalResultCode.MISSING_INFORMATION, HttpStatusCode.BadRequest, null);
         }
+
+        dto.UserEmail = dto.UserEmail.Trim();
+        dto.UserName = dto.UserName.Trim();
 
         if (!dto.IsValidEmail())
         {
-            return new ApiResult<UserDto>(
-                InternalResultCode.INVALID_USER_EMAIL,
-                HttpStatusCode.BadRequest,
-                null);
+            return new ApiResult<UserDto>(InternalResultCode.INVALID_USER_EMAIL, HttpStatusCode.BadRequest, null);
         }
 
         if (!dto.IsValidPassword())
         {
-            return new ApiResult<UserDto>(
-                InternalResultCode.INVALID_USER_PASSWORD,
-                HttpStatusCode.BadRequest,
-                null);
+            return new ApiResult<UserDto>(InternalResultCode.INVALID_USER_PASSWORD, HttpStatusCode.BadRequest, null);
         }
 
         if (!dto.PasswordsMatch())
         {
-            return new ApiResult<UserDto>(
-                InternalResultCode.PASSWORDS_DO_NOT_MATCH,
-                HttpStatusCode.BadRequest,
-                null);
+            return new ApiResult<UserDto>(InternalResultCode.PASSWORDS_DO_NOT_MATCH, HttpStatusCode.BadRequest, null);
+        }
+
+        if (!string.IsNullOrEmpty(dto.UserPhoneNumber) && !dto.IsValidPhoneNumber())
+        {
+            return new ApiResult<UserDto>(InternalResultCode.INVALID_USER_PHONE_NUMBER, HttpStatusCode.BadRequest, null);
         }
 
         if (dto.UserIsAdmin == true && currentUserId == null)
         {
-            _logger.LogWarning("Attempt to register an admin user without being logged in.");
-
-            return new ApiResult<UserDto>(
-                InternalResultCode.NOT_ADMIN,
-                HttpStatusCode.Forbidden,
-                null
-            );
+            return new ApiResult<UserDto>(InternalResultCode.NOT_ADMIN, HttpStatusCode.Forbidden, null);
         }
 
-        User? existingUser = await _userRepository.GetByEmailAsync(dto.UserEmail, true);
-
-        if (existingUser != null)
+        // Include deleted rows: the e-mail column is UNIQUE across all rows.
+        if (await _userRepository.GetByEmailAsync(dto.UserEmail, verifyNotDeleted: false) != null)
         {
-            _logger.LogWarning("Attempt to register existing email: {Email}", dto.UserEmail);
-
-            return new ApiResult<UserDto>(
-                InternalResultCode.EMAIL_ALREADY_TAKEN,
-                HttpStatusCode.Conflict,
-                null);
+            return new ApiResult<UserDto>(InternalResultCode.EMAIL_ALREADY_TAKEN, HttpStatusCode.Conflict, null);
         }
 
-        string passwordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password);
+        User newUser = await _userRepository.CreateAsync(dto, BCrypt.Net.BCrypt.HashPassword(dto.Password), currentUserId?.ToString() ?? "Own-Registration");
 
-        User newUser = await _userRepository.CreateAsync(dto, passwordHash, currentUserId?.ToString() ?? "Own-Registration");
-
-        string confirmationToken = ValidationUtils.Generate6DigitCode();
-        string hashedConfirmationToken = ValidationUtils.HashToken(confirmationToken);
+        string confirmationCode = ValidationUtils.Generate6DigitCode();
 
         await _verificationCodeRepository.CreateAsync(
             userId: newUser.UserId,
             type: VerificationCodeType.EmailConfirmation,
-            code: hashedConfirmationToken,
+            code: ValidationUtils.HashToken(confirmationCode),
             payload: null,
-            expiresAt: DateTime.UtcNow.AddMinutes(15),
+            expiresAt: DateTime.UtcNow.Add(CodeLifetime),
             createdBy: currentUserId?.ToString() ?? newUser.UserId.ToString()
         );
 
@@ -312,311 +228,215 @@ public class UserService : IUserService
 
         if (!saved)
         {
-            _logger.LogError("Failed to commit transaction for user: {Email}", dto.UserEmail);
+            _logger.LogError("Failed to commit new user registration.");
 
-            return new ApiResult<UserDto>(
-                InternalResultCode.DATABASE_CONNECTION,
-                HttpStatusCode.InternalServerError,
-                null
-            );
+            return new ApiResult<UserDto>(InternalResultCode.DATABASE_CONNECTION, HttpStatusCode.InternalServerError, null);
         }
 
         try
         {
-            await _emailService.SendVerificationEmailAsync(newUser.UserEmail, newUser.UserName, confirmationToken);
+            await _emailService.SendVerificationEmailAsync(newUser.UserEmail, newUser.UserName, confirmationCode);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to send verification email to {Email} for user {UserId}.", newUser.UserEmail, newUser.UserId);
-
-            return new ApiResult<UserDto>(
-                InternalResultCode.EMAIL_SEND_ERROR,
-                HttpStatusCode.InternalServerError,
-                null);
+            _logger.LogError(ex, "Account {UserId} created but the verification e-mail failed; the user can request a new code.", newUser.UserId);
         }
 
-        return new ApiResult<UserDto>(
-            InternalResultCode.NO_ERROR,
-            HttpStatusCode.Created,
-            newUser.Adapt<UserDto>()
-        );
-
+        return new ApiResult<UserDto>(InternalResultCode.NO_ERROR, HttpStatusCode.Created, newUser.Adapt<UserDto>());
     }
 
     /// <summary>
-    /// Applies partial updates from the "Informações de conta" settings screen.
-    /// When <c>userEmail</c> changes, a new verification flow is triggered.
-    /// Returns the updated summary.
+    /// Applies partial updates from the "Informações de conta" screen.
+    /// A new e-mail is not applied immediately: a confirmation code is sent to it and the change
+    /// happens on <c>/auth/verify-email</c>.
     /// </summary>
-    /// <exception cref="KeyNotFoundException">Thrown when the user is not found.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the new e-mail is already taken.</exception>
     public async Task<ApiResult<UserDto>> UpdateAsync(Guid userId, UpdateUserRequestDto dto, Guid currentUserId)
     {
         User? loggedUser = await _userRepository.GetByIdAsync(currentUserId);
 
         if (loggedUser == null)
         {
-            _logger.LogWarning("User with ID {UserId} not found.", currentUserId);
-
-            return new ApiResult<UserDto>(
-                InternalResultCode.UNLOGGED,
-                HttpStatusCode.Unauthorized,
-                null
-            );
-        }
-
-        User? userToUpdate = await _userRepository.GetByIdAsync(userId);
-
-        if (userToUpdate == null)
-        {
-            _logger.LogWarning("User with ID {UserId} not found.", userId);
-
-            return new ApiResult<UserDto>(
-                InternalResultCode.ENTITY_NOT_FOUND,
-                HttpStatusCode.NotFound,
-                null
-            );
+            return new ApiResult<UserDto>(InternalResultCode.UNLOGGED, HttpStatusCode.Unauthorized, null);
         }
 
         if (!loggedUser.UserIsAdmin && loggedUser.UserId != userId)
         {
-            _logger.LogWarning("User with ID {UserId} attempted to update user {TargetUserId} without permission.", currentUserId, userId);
+            _logger.LogWarning("User {UserId} attempted to update user {TargetUserId} without permission.", currentUserId, userId);
 
-            return new ApiResult<UserDto>(
-                InternalResultCode.NOT_ALLOWED_TO_EDIT_USER,
-                HttpStatusCode.Forbidden,
-                null
-            );
+            return new ApiResult<UserDto>(InternalResultCode.NOT_ALLOWED_TO_EDIT_USER, HttpStatusCode.Forbidden, null);
         }
+
+        User? userToUpdate = userId == currentUserId ? loggedUser : await _userRepository.GetByIdAsync(userId);
+
+        if (userToUpdate == null)
+        {
+            return new ApiResult<UserDto>(InternalResultCode.ENTITY_NOT_FOUND, HttpStatusCode.NotFound, null);
+        }
+
+        // ── Validate everything before changing anything ──
+
+        if (dto.UserName != null && (string.IsNullOrWhiteSpace(dto.UserName) || dto.UserName.Trim().Length > 100))
+        {
+            return new ApiResult<UserDto>(InternalResultCode.INVALID_INPUT, HttpStatusCode.BadRequest, null);
+        }
+
+        if (!string.IsNullOrEmpty(dto.UserPhoneNumber) && !dto.IsValidPhoneNumber())
+        {
+            return new ApiResult<UserDto>(InternalResultCode.INVALID_USER_PHONE_NUMBER, HttpStatusCode.BadRequest, null);
+        }
+
+        string? newEmail = null;
+        string? emailChangeCode = null;
 
         if (dto.UserEmail != null)
         {
+            dto.UserEmail = dto.UserEmail.Trim();
+
             if (!dto.IsValidEmail())
             {
-                return new ApiResult<UserDto>(
-                    InternalResultCode.INVALID_USER_EMAIL,
-                    HttpStatusCode.BadRequest,
-                    null);
+                return new ApiResult<UserDto>(InternalResultCode.INVALID_USER_EMAIL, HttpStatusCode.BadRequest, null);
             }
 
-            if (await _userRepository.GetByEmailAsync(dto.UserEmail, true) != null)
+            if (!string.Equals(dto.UserEmail, userToUpdate.UserEmail, StringComparison.OrdinalIgnoreCase))
             {
-                return new ApiResult<UserDto>(
-                    InternalResultCode.EMAIL_ALREADY_TAKEN,
-                    HttpStatusCode.Conflict,
-                    null);
+                if (await _userRepository.GetByEmailAsync(dto.UserEmail, verifyNotDeleted: false) != null)
+                {
+                    return new ApiResult<UserDto>(InternalResultCode.EMAIL_ALREADY_TAKEN, HttpStatusCode.Conflict, null);
+                }
+
+                newEmail = dto.UserEmail;
+                emailChangeCode = ValidationUtils.Generate6DigitCode();
+
+                await _verificationCodeRepository.InvalidatePendingAsync(userToUpdate.UserId, VerificationCodeType.EmailChangeConfirmation, currentUserId.ToString());
+                await _verificationCodeRepository.CreateAsync(
+                    userId: userToUpdate.UserId,
+                    type: VerificationCodeType.EmailChangeConfirmation,
+                    code: ValidationUtils.HashToken(emailChangeCode),
+                    payload: newEmail,
+                    expiresAt: DateTime.UtcNow.Add(CodeLifetime),
+                    createdBy: currentUserId.ToString()
+                );
             }
-
-            string confirmationToken = ValidationUtils.Generate6DigitCode();
-            string hashedConfirmationToken = ValidationUtils.HashToken(confirmationToken);
-
-            await _verificationCodeRepository.CreateAsync(
-                userId: userToUpdate.UserId,
-                type: VerificationCodeType.EmailChangeConfirmation,
-                code: hashedConfirmationToken,
-                payload: dto.UserEmail,
-                expiresAt: DateTime.UtcNow.AddMinutes(15),
-                createdBy: currentUserId.ToString() ?? currentUserId!.ToString()
-            );
-
-            try
-            {
-                await _emailService.SendEmailChangeNotificationAsync(userToUpdate.UserEmail, userToUpdate.UserName, dto.UserEmail);
-                await _emailService.SendEmailChangeCodeAsync(dto.UserEmail, userToUpdate.UserName, confirmationToken);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to send email change notification or code to {NewEmail} for user {UserId}.", dto.UserEmail, userId);
-
-                return new ApiResult<UserDto>(
-                    InternalResultCode.EMAIL_SEND_ERROR,
-                    HttpStatusCode.InternalServerError,
-                    null);
-            }
-
         }
 
-        if (dto.UserPhoneNumber != null && !dto.IsValidPhoneNumber())
+        if (dto.UserName != null)
         {
-            return new ApiResult<UserDto>(
-                InternalResultCode.INVALID_USER_PHONE_NUMBER,
-                HttpStatusCode.BadRequest,
-                null);
+            dto.UserName = dto.UserName.Trim();
         }
-
-        _logger.LogInformation("Updating user {UserId} with data: {@UpdateData}", userId, dto);
 
         User updatedUser = await _userRepository.UpdateAsync(userToUpdate, dto, loggedUser.UserName);
 
         await _unitOfWork.CommitAsync();
 
-        return new ApiResult<UserDto>(
-            InternalResultCode.NO_ERROR,
-            HttpStatusCode.OK,
-            updatedUser.Adapt<UserDto>()
-        );
+        if (newEmail != null && emailChangeCode != null)
+        {
+            try
+            {
+                await _emailService.SendEmailChangeCodeAsync(newEmail, userToUpdate.UserName, emailChangeCode);
+                await _emailService.SendEmailChangeNotificationAsync(userToUpdate.UserEmail, userToUpdate.UserName, newEmail);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to send e-mail change messages for user {UserId}.", userId);
+
+                return new ApiResult<UserDto>(InternalResultCode.EMAIL_SEND_ERROR, HttpStatusCode.InternalServerError, null);
+            }
+        }
+
+        _logger.LogInformation("User {UserId} updated by {CurrentUserId}.", userId, currentUserId);
+
+        UserDto result = updatedUser.Adapt<UserDto>();
+        result.PendingEmail = newEmail;
+
+        return new ApiResult<UserDto>(InternalResultCode.NO_ERROR, HttpStatusCode.OK, result);
     }
 
     /// <summary>
-    /// Changes the authenticated user's password after verifying the current one.
-    /// Invalidates all existing sessions on success.
+    /// Changes the password after verifying the current one, revoking every session.
     /// </summary>
-    /// <exception cref="KeyNotFoundException">Thrown when the user is not found.</exception>
-    /// <exception cref="UnauthorizedAccessException">Thrown when <c>currentPassword</c> does not match.</exception>
     public async Task<ApiResult<UserDto>> ChangePasswordAsync(Guid userId, ChangePasswordRequestDto dto, Guid currentUserId)
     {
         User? loggedUser = await _userRepository.GetByIdAsync(currentUserId);
 
         if (loggedUser == null)
         {
-            _logger.LogWarning("User with ID {UserId} not found.", currentUserId);
-
-            return new ApiResult<UserDto>(
-                InternalResultCode.UNLOGGED,
-                HttpStatusCode.Unauthorized,
-                null
-            );
-        }
-
-        User? userToUpdate = await _userRepository.GetByIdAsync(userId);
-
-        if (userToUpdate == null)
-        {
-            _logger.LogWarning("User with ID {UserId} not found.", userId);
-
-            return new ApiResult<UserDto>(
-                InternalResultCode.ENTITY_NOT_FOUND,
-                HttpStatusCode.NotFound,
-                null
-            );
+            return new ApiResult<UserDto>(InternalResultCode.UNLOGGED, HttpStatusCode.Unauthorized, null);
         }
 
         if (!loggedUser.UserIsAdmin && loggedUser.UserId != userId)
         {
-            _logger.LogWarning("User with ID {UserId} attempted to change password for user {TargetUserId} without permission.", currentUserId, userId);
-
-            return new ApiResult<UserDto>(
-                InternalResultCode.NOT_ALLOWED_TO_EDIT_USER,
-                HttpStatusCode.Forbidden,
-                null
-            );
+            return new ApiResult<UserDto>(InternalResultCode.NOT_ALLOWED_TO_EDIT_USER, HttpStatusCode.Forbidden, null);
         }
 
+        User? userToUpdate = userId == currentUserId ? loggedUser : await _userRepository.GetByIdAsync(userId);
+
+        if (userToUpdate == null)
+        {
+            return new ApiResult<UserDto>(InternalResultCode.ENTITY_NOT_FOUND, HttpStatusCode.NotFound, null);
+        }
+
+        // 400 (not 401): a wrong current password is a validation error, not an expired session —
+        // a 401 would make the app try to refresh the token and log the user out.
         if (!BCrypt.Net.BCrypt.Verify(dto.CurrentPassword, userToUpdate.UserPasswordHash))
         {
-            _logger.LogWarning("Incorrect current password provided for user {UserId}.", userId);
-
-            return new ApiResult<UserDto>(
-                InternalResultCode.INVALID_CURRENT_PASSWORD,
-                HttpStatusCode.Unauthorized,
-                null
-            );
+            return new ApiResult<UserDto>(InternalResultCode.INVALID_CURRENT_PASSWORD, HttpStatusCode.BadRequest, null);
         }
 
         if (!dto.IsValidPassword())
         {
-            return new ApiResult<UserDto>(
-                InternalResultCode.INVALID_USER_PASSWORD,
-                HttpStatusCode.BadRequest,
-                null);
+            return new ApiResult<UserDto>(InternalResultCode.INVALID_USER_PASSWORD, HttpStatusCode.BadRequest, null);
         }
 
         if (!dto.PasswordsMatch())
         {
-            return new ApiResult<UserDto>(
-                InternalResultCode.PASSWORDS_DO_NOT_MATCH,
-                HttpStatusCode.BadRequest,
-                null);
+            return new ApiResult<UserDto>(InternalResultCode.PASSWORDS_DO_NOT_MATCH, HttpStatusCode.BadRequest, null);
         }
 
-        string newHashedPassword = BCrypt.Net.BCrypt.HashPassword(dto.NewPassword);
-
-        User updatedUser = await _userRepository.UpdatePasswordAsync(userToUpdate, newHashedPassword, loggedUser.UserName);
-
-        List<UserSession> activeSessions = await _userSessionRepository.GetActiveByUserIdAsync(userToUpdate.UserId).ToListAsync();
+        User updatedUser = await _userRepository.UpdatePasswordAsync(userToUpdate, BCrypt.Net.BCrypt.HashPassword(dto.NewPassword), loggedUser.UserName);
 
         await _userSessionRepository.RevokeAllByUserIdAsync(userToUpdate, loggedUser.UserName);
         await _unitOfWork.CommitAsync();
 
-        foreach (UserSession session in activeSessions)
-        {
-            string redisKey = $"session:{userToUpdate.UserId}:{session.UserSessionRefreshToken}";
-            await _cache.RemoveAsync(redisKey);
-        }
-
         _logger.LogInformation("Password changed and all sessions revoked for user: {UserId}", userToUpdate.UserId);
 
-        return new ApiResult<UserDto>(
-            InternalResultCode.NO_ERROR,
-            HttpStatusCode.OK,
-            updatedUser.Adapt<UserDto>()
-        );
-
+        return new ApiResult<UserDto>(InternalResultCode.NO_ERROR, HttpStatusCode.OK, updatedUser.Adapt<UserDto>());
     }
 
     /// <summary>
-    /// Soft-deletes the user account and revokes all active sessions.
+    /// Deletes the account: soft-delete with anonymized personal data, and revokes every session.
     /// </summary>
-    /// <exception cref="KeyNotFoundException">Thrown when the user is not found.</exception>
     public async Task<ApiResult<EmptyDto>> DeleteAccountAsync(Guid userId, Guid currentUserId)
     {
         User? loggedUser = await _userRepository.GetByIdAsync(currentUserId);
 
         if (loggedUser == null)
         {
-            _logger.LogWarning("User with ID {UserId} not found.", currentUserId);
-
-            return new ApiResult<EmptyDto>(
-                InternalResultCode.UNLOGGED,
-                HttpStatusCode.Unauthorized,
-                null
-            );
-        }
-
-        User? userToDelete = await _userRepository.GetByIdAsync(userId);
-
-        if (userToDelete == null)
-        {
-            _logger.LogWarning("User with ID {UserId} not found.", userId);
-
-            return new ApiResult<EmptyDto>(
-                InternalResultCode.ENTITY_NOT_FOUND,
-                HttpStatusCode.NotFound,
-                null
-            );
+            return new ApiResult<EmptyDto>(InternalResultCode.UNLOGGED, HttpStatusCode.Unauthorized, null);
         }
 
         if (!loggedUser.UserIsAdmin && loggedUser.UserId != userId)
         {
-            _logger.LogWarning("User with ID {UserId} attempted to delete user {TargetUserId} without permission.", currentUserId, userId);
+            _logger.LogWarning("User {UserId} attempted to delete user {TargetUserId} without permission.", currentUserId, userId);
 
-            return new ApiResult<EmptyDto>(
-                InternalResultCode.NOT_ALLOWED_TO_EDIT_USER,
-                HttpStatusCode.Forbidden,
-                null
-            );
+            return new ApiResult<EmptyDto>(InternalResultCode.NOT_ALLOWED_TO_EDIT_USER, HttpStatusCode.Forbidden, null);
         }
 
-        _logger.LogInformation("Deleting user {UserId}.", userId);
+        User? userToDelete = userId == currentUserId ? loggedUser : await _userRepository.GetByIdAsync(userId);
 
-        List<UserSession> activeSessions = await _userSessionRepository.GetActiveByUserIdAsync(userToDelete.UserId).ToListAsync();
+        if (userToDelete == null)
+        {
+            return new ApiResult<EmptyDto>(InternalResultCode.ENTITY_NOT_FOUND, HttpStatusCode.NotFound, null);
+        }
 
-        await _userRepository.SoftDeleteAsync(userToDelete, loggedUser.UserName);
-        await _userSessionRepository.RevokeAllByUserIdAsync(userToDelete, loggedUser.UserName);
+        string deletedBy = loggedUser.UserId.ToString();
+
+        await _userSessionRepository.RevokeAllByUserIdAsync(userToDelete, deletedBy);
+        await _userRepository.SoftDeleteAsync(userToDelete, deletedBy);
 
         await _unitOfWork.CommitAsync();
 
-        foreach (UserSession session in activeSessions)
-        {
-            string redisKey = $"session:{userToDelete.UserId}:{session.UserSessionRefreshToken}";
-            await _cache.RemoveAsync(redisKey);
-        }
+        _logger.LogInformation("User {UserId} deleted by {CurrentUserId}.", userId, currentUserId);
 
-        return new ApiResult<EmptyDto>(
-            InternalResultCode.NO_ERROR,
-            HttpStatusCode.OK,
-            null
-        );
+        return new ApiResult<EmptyDto>(InternalResultCode.NO_ERROR, HttpStatusCode.OK, null);
     }
-
 }

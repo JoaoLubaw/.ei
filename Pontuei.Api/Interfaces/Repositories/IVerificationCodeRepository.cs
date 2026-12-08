@@ -16,8 +16,14 @@ public interface IVerificationCodeRepository
     /// </summary>
     Task<VerificationCode?> GetPendingAsync(
         Guid userId,
-        VerificationCodeType type
+        VerificationCodeType type,
+        string? excludePayload = null
     );
+
+    /// <summary>
+    /// Returns the creation time of the most recent code of the given type, or <c>null</c>.
+    /// </summary>
+    Task<DateTime?> GetLastCreationTimeAsync(Guid userId, VerificationCodeType type);
 
     /// <summary>
     /// Returns a verification code by its primary key, or <c>null</c> when not found.

@@ -20,13 +20,15 @@ public class VerificationCodeRepository : BaseRepository, IVerificationCodeRepos
     /// </summary>
     public async Task<VerificationCode?> GetPendingAsync(
         Guid userId,
-        VerificationCodeType type
+        VerificationCodeType type,
+        string? excludePayload = null
     )
     {
         return await _dbContext.VerificationCodes
             .Where(vc => vc.UserId == userId && vc.VerificationCodeType == type
                 && vc.VerificationCodeUsedAt == null
-                && vc.VerificationCodeExpiresAt > DateTime.UtcNow)
+                && vc.VerificationCodeExpiresAt > DateTime.UtcNow
+                && (excludePayload == null || vc.VerificationCodePayload == null || vc.VerificationCodePayload != excludePayload))
             .OrderByDescending(vc => vc.CreationTime)
             .FirstOrDefaultAsync();
     }
@@ -54,6 +56,19 @@ public class VerificationCodeRepository : BaseRepository, IVerificationCodeRepos
              && vc.VerificationCodeType == type && (!verifyActive || (vc.VerificationCodeUsedAt == null
              && vc.VerificationCodeExpiresAt > DateTime.UtcNow))
         );
+    }
+
+    /// <summary>
+    /// Returns the creation time of the most recent code of the given type for the user
+    /// (used or not), or <c>null</c> when none exists. Used to enforce resend cooldowns.
+    /// </summary>
+    public async Task<DateTime?> GetLastCreationTimeAsync(Guid userId, VerificationCodeType type)
+    {
+        return await _dbContext.VerificationCodes
+            .Where(vc => vc.UserId == userId && vc.VerificationCodeType == type)
+            .OrderByDescending(vc => vc.CreationTime)
+            .Select(vc => (DateTime?)vc.CreationTime)
+            .FirstOrDefaultAsync();
     }
 
     /// <summary>
@@ -89,7 +104,7 @@ public class VerificationCodeRepository : BaseRepository, IVerificationCodeRepos
     /// </summary>
     public Task MarkAsUsedAsync(VerificationCode verificationCode, string updatedBy)
     {
-        _dbContext.VerificationCodes.Attach(verificationCode);
+        EnsureTracked(verificationCode);
 
         verificationCode.VerificationCodeUsedAt = DateTime.UtcNow;
         verificationCode.UpdateTime = DateTime.UtcNow;
@@ -108,7 +123,7 @@ public class VerificationCodeRepository : BaseRepository, IVerificationCodeRepos
     /// </summary>
     public Task IncrementFailedAttemptsAsync(VerificationCode verificationCode, string updatedBy)
     {
-        _dbContext.VerificationCodes.Attach(verificationCode);
+        EnsureTracked(verificationCode);
         verificationCode.VerificationCodeFailedAttempts++;
         verificationCode.UpdateTime = DateTime.UtcNow;
         verificationCode.UpdateUser = updatedBy;

@@ -90,7 +90,7 @@ public class UserRepository : BaseRepository, IUserRepository
     /// </summary>
     public Task<User> UpdateAsync(User user, UpdateUserRequestDto requestDto, string updatedBy)
     {
-        _dbContext.Attach(user);
+        EnsureTracked(user);
 
         if (!string.IsNullOrEmpty(requestDto.UserName))
         {
@@ -121,7 +121,7 @@ public class UserRepository : BaseRepository, IUserRepository
 
     public Task<User> UpdatePasswordAsync(User user, string newPasswordHash, string updatedBy)
     {
-        _dbContext.Attach(user);
+        EnsureTracked(user);
 
         user.UserPasswordHash = newPasswordHash;
         user.UpdateTime = DateTime.UtcNow;
@@ -135,18 +135,33 @@ public class UserRepository : BaseRepository, IUserRepository
     }
 
     /// <summary>
-    /// Soft-deletes the user by setting <c>row_is_deleted = true</c>.
-    /// Returns <c>false</c> when no matching row is found.
+    /// Soft-deletes the user by setting <c>row_is_deleted = true</c> and anonymizing personal data
+    /// (e-mail, Google ID, phone, name, password). This frees the e-mail for a future account
+    /// (the column is UNIQUE) and keeps no identifiable data on a deleted account.
     /// </summary>
     public Task SoftDeleteAsync(User user, string deletedBy)
     {
-        _dbContext.Attach(user);
+        EnsureTracked(user);
 
         user.IsDeleted = true;
+        user.UserEmail = $"deleted+{user.UserId:N}@pontuei.invalid";
+        user.UserGoogleId = null;
+        user.UserPhoneNumber = null;
+        user.UserName = "Conta excluída";
+        user.UserPasswordHash = BCrypt.Net.BCrypt.HashPassword(Guid.NewGuid().ToString("N"));
+        user.UserPushNotificationsEnabled = false;
+        user.UserEmailNotificationsEnabled = false;
         user.UpdateTime = DateTime.UtcNow;
         user.UpdateUser = deletedBy;
 
         _dbContext.Entry(user).Property(u => u.IsDeleted).IsModified = true;
+        _dbContext.Entry(user).Property(u => u.UserEmail).IsModified = true;
+        _dbContext.Entry(user).Property(u => u.UserGoogleId).IsModified = true;
+        _dbContext.Entry(user).Property(u => u.UserPhoneNumber).IsModified = true;
+        _dbContext.Entry(user).Property(u => u.UserName).IsModified = true;
+        _dbContext.Entry(user).Property(u => u.UserPasswordHash).IsModified = true;
+        _dbContext.Entry(user).Property(u => u.UserPushNotificationsEnabled).IsModified = true;
+        _dbContext.Entry(user).Property(u => u.UserEmailNotificationsEnabled).IsModified = true;
         _dbContext.Entry(user).Property(u => u.UpdateTime).IsModified = true;
         _dbContext.Entry(user).Property(u => u.UpdateUser).IsModified = true;
 
@@ -158,7 +173,10 @@ public class UserRepository : BaseRepository, IUserRepository
     /// </summary>
     public Task SetEmailVerifiedAsync(User user, string verifiedBy)
     {
-        _dbContext.Attach(user);
+        EnsureTracked(user);
+
+        // Persist any e-mail change applied by the caller (e-mail change confirmation flow).
+        _dbContext.Entry(user).Property(u => u.UserEmail).IsModified = true;
 
         user.UserEmailVerified = true;
         user.UserEmailVerifiedAt = DateTime.UtcNow;

@@ -24,7 +24,7 @@ public class TokenService : ITokenService
     public async Task<string> GenerateAccessToken(User user)
     {
         JwtSecurityTokenHandler tokenHandler = new JwtSecurityTokenHandler();
-        byte[] key = Encoding.ASCII.GetBytes(_configuration["JWT:Secret"]!);
+        byte[] key = Encoding.UTF8.GetBytes(_configuration["JWT:Secret"]!);
         int jwtExpirationMinutes = await _configurationService.GetJWTExpirationMinutes();
 
         List<Claim> claims = new List<Claim>

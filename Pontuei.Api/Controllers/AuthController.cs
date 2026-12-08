@@ -44,8 +44,6 @@ public class AuthController : PontueiControllerBase
     [AllowAnonymous]
     public async Task<ActionResult<LoginResponseDto>> Login([FromBody] LoginRequestDto requestDto)
     {
-        _logger.LogInformation("Login attempt for e-mail: {Email}", requestDto.UserEmail);
-
         try
         {
             string? ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
@@ -113,14 +111,15 @@ public class AuthController : PontueiControllerBase
     [AllowAnonymous]
     public async Task<ActionResult<LoginResponseDto>> Register([FromBody] CreateUserRequestDto requestDto)
     {
-        _logger.LogInformation("Registration attempt for e-mail: {Email}", requestDto.UserEmail);
+        _logger.LogInformation("Registration attempt.");
 
         try
         {
+            Guid? currentUserId = CurrentUserId();
             string? ipAddress = HttpContext.Connection.RemoteIpAddress?.ToString();
 
             // 1. Create the account
-            ApiResult<UserDto> registerResult = await _userService.RegisterAsync(requestDto, null);
+            ApiResult<UserDto> registerResult = await _userService.RegisterAsync(requestDto, currentUserId);
             if (registerResult.HttpCode != System.Net.HttpStatusCode.OK &&
                 registerResult.HttpCode != System.Net.HttpStatusCode.Created)
             {
@@ -179,19 +178,23 @@ public class AuthController : PontueiControllerBase
     /// <summary>
     /// Revokes the session associated with the provided refresh token (logout).
     /// </summary>
-    /// <response code="204">Session revoked successfully.</response>
+    /// <remarks>
+    /// Anonymous on purpose: the refresh token itself is the credential, and the app may no longer
+    /// hold a valid access token when logging out. Also clears the session's push token.
+    /// Body: <c>{ "refreshToken": "..." }</c>.
+    /// </remarks>
+    /// <response code="204">Session revoked (or already invalid).</response>
     /// <response code="400">Bad arguments passed.</response>
-    /// <response code="401">Requires session authentication.</response>
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest, Type = typeof(ErrorApiResult))]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized, Type = typeof(ErrorApiResult))]
     [HttpPost("logout")]
-    [Authorize]
-    public async Task<ActionResult> Logout([FromBody] string refreshToken)
+    [EnableRateLimiting("StrictAuthLimit")]
+    [AllowAnonymous]
+    public async Task<ActionResult> Logout([FromBody] RefreshTokenRequestDto requestDto)
     {
         try
         {
-            ApiResult<EmptyDto> apiResult = await _authService.LogoutAsync(refreshToken);
+            ApiResult<EmptyDto> apiResult = await _authService.LogoutAsync(requestDto.RefreshToken);
             return ToNoContentResult(apiResult);
         }
         catch (Exception ex)
@@ -214,7 +217,6 @@ public class AuthController : PontueiControllerBase
     [ProducesResponseType(StatusCodes.Status401Unauthorized, Type = typeof(ErrorApiResult))]
     [ProducesResponseType(StatusCodes.Status404NotFound, Type = typeof(ErrorApiResult))]
     [HttpPut("sessions/{sessionId}/push-token")]
-    [EnableRateLimiting("StrictAuthLimit")]
     [Authorize]
     public async Task<ActionResult> UpdatePushNotificationToken(
         [FromRoute] Guid sessionId,
@@ -244,10 +246,13 @@ public class AuthController : PontueiControllerBase
     /// </remarks>
     /// <response code="204">E-mail verified successfully.</response>
     /// <response code="400">Bad arguments passed.</response>
-    /// <response code="401">Code is invalid, expired, or already used.</response>
+    /// <response code="400">Code is invalid, expired, or already used.</response>
+    /// <response code="401">Requires session authentication.</response>
+    /// <response code="409">The new e-mail (e-mail change flow) was taken in the meantime.</response>
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest, Type = typeof(ErrorApiResult))]
     [ProducesResponseType(StatusCodes.Status401Unauthorized, Type = typeof(ErrorApiResult))]
+    [ProducesResponseType(StatusCodes.Status409Conflict, Type = typeof(ErrorApiResult))]
     [HttpPost("verify-email")]
     [EnableRateLimiting("StrictAuthLimit")]
     [Authorize]
@@ -334,11 +339,11 @@ public class AuthController : PontueiControllerBase
     /// Returns a short-lived reset token that authorises the final password-set step.
     /// </remarks>
     /// <response code="200">Code is valid. Returns a short-lived reset token.</response>
-    /// <response code="400">Bad arguments passed.</response>
-    /// <response code="401">Code is invalid, expired, or already used.</response>
+    /// <response code="400">Code is invalid, expired, or already used (same answer for unknown e-mails).</response>
+    /// <response code="429">Too many wrong attempts for this code.</response>
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(VerifyResetCodeResponseDto))]
     [ProducesResponseType(StatusCodes.Status400BadRequest, Type = typeof(ErrorApiResult))]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized, Type = typeof(ErrorApiResult))]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests, Type = typeof(ErrorApiResult))]
     [HttpPost("verify-reset-code")]
     [EnableRateLimiting("StrictAuthLimit")]
     [AllowAnonymous]
@@ -362,11 +367,9 @@ public class AuthController : PontueiControllerBase
     /// Revokes all active sessions on success.
     /// </remarks>
     /// <response code="204">Password reset successfully. All sessions revoked.</response>
-    /// <response code="400">Bad arguments passed.</response>
-    /// <response code="401">Reset token is invalid or expired.</response>
+    /// <response code="400">Invalid password, or reset token invalid/expired.</response>
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest, Type = typeof(ErrorApiResult))]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized, Type = typeof(ErrorApiResult))]
     [HttpPost("reset-password")]
     [EnableRateLimiting("StrictAuthLimit")]
     [AllowAnonymous]
@@ -392,8 +395,8 @@ public class AuthController : PontueiControllerBase
     /// Invalidates all existing sessions on success.
     /// </remarks>
     /// <response code="200">Password changed successfully.</response>
-    /// <response code="400">Bad arguments passed.</response>
-    /// <response code="401">Current password does not match or requires session authentication.</response>
+    /// <response code="400">Current password does not match, or the new password is invalid.</response>
+    /// <response code="401">Requires session authentication.</response>
     /// <response code="404">User not found.</response>
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(UserDto))]
     [ProducesResponseType(StatusCodes.Status400BadRequest, Type = typeof(ErrorApiResult))]
