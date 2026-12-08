@@ -1,0 +1,22 @@
+# Build outputs from the host (Windows obj/ folders break restores inside Linux containers)
+**/bin/
+**/obj/
+dist/
+
+# Secrets must never enter a build context (they'd be baked into image layers / cache)
+.env
+.env.*
+!.env.example
+*credentials*.json
+**/google-services.json
+**/appsettings.Local.json
+**/appsettings.Development.json
+
+# Repository / editor metadata
+.git/
+.github/
+**/.vs/
+**/.idea/
+**/.vscode/
+**/.cursor/
+Tree.md

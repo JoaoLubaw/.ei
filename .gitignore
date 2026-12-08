@@ -19,4 +19,6 @@ undefined
 google-services.json
 appsettings.Local.json
 
-Tree.md 
+# Service-account / credential files
+*credentials*.json
+*-service-account*.json

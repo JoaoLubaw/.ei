@@ -2,8 +2,11 @@ services:
   # ============================================================
   # MAUI APP BUILDER - Android APK Generator
   # ============================================================
+  # Only runs on demand: docker compose --profile build-only run --rm pontuei-app-builder
   pontuei-app-builder:
     image: pontuei-app-builder:local
+    profiles:
+      - build-only
     build:
       context: .
       dockerfile: ./Pontuei.App/Build/Android/Dockerfile
@@ -34,11 +37,11 @@ services:
       JWT__Issuer: ${JWT_ISSUER}
       JWT__Audience: ${JWT_AUDIENCE}
       JWT__Secret: ${JWT_SECRET}
-      Storage__Endpoint: ${MINIO_ENDPOINT}
-      Storage__AccessKey: ${MINIO_ACCESS_KEY}
-      Storage__SecretKey: ${MINIO_SECRET_KEY}
-      Storage__BucketMedia: ${MINIO_BUCKET_MEDIA}
-      Storage__BucketPrograms: ${MINIO_BUCKET_PROGRAMS}
+      Storage__Endpoint: ${STORAGE_ENDPOINT:-http://pontuei-storage:8333}
+      Storage__PublicEndpoint: ${STORAGE_PUBLIC_ENDPOINT:-}
+      Storage__AccessKey: ${STORAGE_ACCESS_KEY}
+      Storage__SecretKey: ${STORAGE_SECRET_KEY}
+      Storage__BucketMedia: ${STORAGE_BUCKET_MEDIA:-pontuei-media}
       Serilog__WriteTo__1__Args__serverUrl: ${SEQ_URL}
       EmailSettings__Host: ${EMAIL_HOST}
       EmailSettings__Port: ${EMAIL_PORT}
@@ -51,19 +54,21 @@ services:
     ports:
       - "5000:5000"
     depends_on:
-      pontuei-db:
-        condition: service_healthy
+      pontuei-db-migrate:
+        condition: service_completed_successfully
       pontuei-redis:
         condition: service_healthy
-      pontuei-minio:
+      pontuei-storage:
         condition: service_healthy
     networks:
       - compose_net
     volumes:
-      - ./assets:/App/assets
+      # Static brand assets (loyalty program logos served at /static/logos)
+      - ./assets:/App/assets:ro
 
   # ============================================================
   # DATABASE - PostgreSQL 17
+  # Baseline schema (database/scripts) runs only on an empty volume.
   # ============================================================
   pontuei-db:
     build: ./database
@@ -81,11 +86,44 @@ services:
     volumes:
       - postgres_app_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
-      interval: 10s
+      # -h localhost forces TCP: during first-time initialization Postgres only listens on the
+      # Unix socket, so a socket check would report "ready" before other containers can connect.
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -h localhost -U ${POSTGRES_USER} -d ${POSTGRES_DB}",
+        ]
+      interval: 5s
       timeout: 5s
-      retries: 5
-      start_period: 20s
+      retries: 20
+      start_period: 30s
+
+  # ============================================================
+  # DATABASE MIGRATIONS - one-shot, on every `docker compose up`
+  # Walks public.db_version through database/migrations/migrate_<from>_to_<to>.sql
+  # (db-migrator/migrate.sh). The API only starts after it exits successfully.
+  # Enabled with AUTO_MIGRATE=true in .env.
+  # ============================================================
+  pontuei-db-migrate:
+    image: postgres:17
+    container_name: pontuei-db-migrate
+    restart: "no"
+    entrypoint: ["sh", "/database/migrations/auto-migrator.sh"]
+    environment:
+      AUTO_MIGRATE: ${AUTO_MIGRATE:-false}
+      DB_HOST: pontuei-db
+      DB_PORT: 5432
+      DB_USER: pontuei
+      DB_PASSWORD: ${PONTUEI_PASSWORD}
+      DB_NAME: pontuei
+    volumes:
+      - ./database/migrations:/migrations:ro
+      - ./db-migrator/migrate.sh:/migrate.sh:ro
+    depends_on:
+      pontuei-db:
+        condition: service_healthy
+    networks:
+      - compose_net
 
   # ============================================================
   # CACHE & PUB/SUB - Redis 7
@@ -113,29 +151,41 @@ services:
       retries: 5
 
   # ============================================================
-  # OBJECT STORAGE - MinIO (S3-compatible)
+  # OBJECT STORAGE - SeaweedFS (S3-compatible, Apache-2.0)
+  # Private bucket for transaction media. Only core S3 is used (put/delete/presigned GET),
+  # so any S3-compatible server can replace it.
+  # The S3 credentials file is generated at start from STORAGE_ACCESS_KEY/SECRET_KEY.
   # ============================================================
-  pontuei-minio:
-    image: minio/minio:latest
+  pontuei-storage:
+    image: chrislusf/seaweedfs:latest
     restart: always
-    container_name: pontuei-minio
-    command: server /data --console-address ":9001"
+    container_name: pontuei-storage
     environment:
-      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
-      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        mkdir -p /etc/seaweedfs
+        printf '{"identities":[{"name":"pontuei","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","List","Tagging","Write"]}]}'           "$$STORAGE_ACCESS_KEY" "$$STORAGE_SECRET_KEY" > /etc/seaweedfs/s3.json
+        exec weed server -dir=/data -ip.bind=0.0.0.0 -master.volumeSizeLimitMB=1024 -volume.max=0           -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "8333:8333"
     networks:
       - compose_net
     volumes:
-      - minio_data:/data
+      - storage_data:/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test:
+        [
+          "CMD-SHELL",
+          "wget -q -O /dev/null http://localhost:8333/healthz || exit 1",
+        ]
       interval: 10s
       timeout: 5s
-      retries: 5
-      start_period: 10s
+      retries: 10
+      start_period: 15s
 
   # ============================================================
   # LOGGING - Seq
@@ -157,7 +207,7 @@ services:
 volumes:
   postgres_app_data:
   redis_data:
-  minio_data:
+  storage_data:
   seq_data:
 
 networks:
