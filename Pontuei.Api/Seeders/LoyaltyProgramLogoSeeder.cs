@@ -1,70 +1,74 @@
+using Pontuei.Api.Commons;
 using Pontuei.Api.Data;
 using Pontuei.Api.Interfaces.Repositories;
-using Pontuei.Api.Interfaces.Services;
 using Pontuei.Api.Models;
 
+/// <summary>
+/// Points each catalogue program to its static logo (<c>/static/logos/{file}</c>).
+/// Only fills programs without a logo, or still pointing to the old public storage bucket
+/// (<c>/pontuei-programs/...</c>, from when logos were uploaded to MinIO); custom URLs set by
+/// an admin are left alone.
+/// </summary>
 public static class LoyaltyProgramLogoSeeder
 {
-    private static readonly Dictionary<string, (string FileName, string ContentType)> LogoMap = new()
+    private const string LegacyBucketPrefix = "/pontuei-programs/";
+
+    private static readonly Dictionary<string, string> LogoMap = new()
     {
-        { "Esfera",           ("Esfera.webp",            "image/webp") },
-        { "Dotz",             ("Dotz.webp",               "image/webp") },
-        { "Livelo",           ("Livelo.webp",             "image/webp") },
-        { "Inter Loop",       ("InterLoop.webp",          "image/webp") },
-        { "XP Investimentos", ("XPInvestimentos.webp",    "image/webp") },
-        { "Átomos",           ("Atomos.webp",             "image/webp") },
-        { "Smiles",           ("Smiles.webp",             "image/webp") },
-        { "Latam Pass",       ("LatamPass.webp",         "image/webp") },
-        { "Azul Fidelidade",  ("Azul.webp",               "image/webp") },
-        { "Itaú",             ("Itau.webp",               "image/webp") },
-        { "Caixa",            ("Caixa.webp",              "image/webp") },
-        { "Stix",             ("Stix.webp",               "image/webp") },
+        { "Esfera",           "Esfera.webp" },
+        { "Dotz",             "Dotz.webp" },
+        { "Livelo",           "Livelo.webp" },
+        { "Inter Loop",       "InterLoop.webp" },
+        { "XP Investimentos", "XPInvestimentos.webp" },
+        { "Átomos",           "Atomos.webp" },
+        { "Smiles",           "Smiles.webp" },
+        { "Latam Pass",       "LatamPass.webp" },
+        { "Azul Fidelidade",  "Azul.webp" },
+        { "Itaú",             "Itau.webp" },
+        { "Caixa",            "Caixa.webp" },
+        { "Stix",             "Stix.webp" },
     };
 
-    public static async Task SeedAsync(IServiceProvider services, IConfiguration config)
+    public static async Task SeedAsync(IServiceProvider services, IWebHostEnvironment environment)
     {
         using IServiceScope scope = services.CreateScope();
 
         PontueiDbContext dbContext = scope.ServiceProvider.GetRequiredService<PontueiDbContext>();
         IUnitOfWork unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
-        IStorageService storageService = scope.ServiceProvider.GetRequiredService<IStorageService>();
         ILogger<Program> logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
 
-        string assetsPath = Path.Combine(
-            Directory.GetCurrentDirectory(), "assets", "LoyaltyPrograms");
+        string? logosDirectory = LoyaltyProgramLogos.FindDirectory(environment.ContentRootPath);
 
-        if (!Directory.Exists(assetsPath))
+        if (logosDirectory == null)
         {
-            logger.LogWarning("Assets directory not found: {Path}. Ignoring logo seed.", assetsPath);
+            logger.LogWarning("Logos directory (assets/LoyaltyPrograms) not found. Skipping logo seed.");
             return;
         }
 
-        List<LoyaltyProgram> programs = dbContext.LoyaltyPrograms.ToList();
+        List<LoyaltyProgram> programs = dbContext.LoyaltyPrograms.Where(p => !p.IsDeleted).ToList();
+        int updated = 0;
 
         foreach (LoyaltyProgram program in programs)
         {
-            if (!string.IsNullOrEmpty(program.LoyaltyProgramLogoUrl)) continue;
-            if (!LogoMap.TryGetValue(program.LoyaltyProgramName, out (string FileName, string ContentType) logoInfo)) continue;
+            bool needsLogo = string.IsNullOrEmpty(program.LoyaltyProgramLogoUrl)
+                || program.LoyaltyProgramLogoUrl.StartsWith(LegacyBucketPrefix, StringComparison.Ordinal);
 
-            string filePath = Path.Combine(assetsPath, logoInfo.FileName);
-            if (!File.Exists(filePath))
+            if (!needsLogo || !LogoMap.TryGetValue(program.LoyaltyProgramName, out string? fileName))
+                continue;
+
+            if (!File.Exists(Path.Combine(logosDirectory, fileName)))
             {
-                logger.LogWarning("File not found: {FilePath}", filePath);
+                logger.LogWarning("Logo file not found for {Program}: {FileName}", program.LoyaltyProgramName, fileName);
                 continue;
             }
 
-            await using FileStream stream = File.OpenRead(filePath);
-            string logoUrl = await storageService.UploadFileFromStreamAsync(
-                stream, logoInfo.FileName, logoInfo.ContentType);
-
-            program.LoyaltyProgramLogoUrl = logoUrl;
-            dbContext.Entry(program).Property(p => p.LoyaltyProgramLogoUrl).IsModified = true;
-
-            logger.LogInformation("Logo uploaded: {Program} → {Url}",
-                program.LoyaltyProgramName, logoUrl);
+            program.LoyaltyProgramLogoUrl = LoyaltyProgramLogos.UrlFor(fileName);
+            updated++;
         }
 
-        await unitOfWork.CommitAsync();
-        logger.LogInformation("Logo seed completed.");
+        if (updated > 0)
+            await unitOfWork.CommitAsync();
+
+        logger.LogInformation("Logo seed completed. {Count} program(s) updated.", updated);
     }
 }

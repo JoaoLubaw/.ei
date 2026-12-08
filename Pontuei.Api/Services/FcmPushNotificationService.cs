@@ -15,7 +15,7 @@ public class FcmPushNotificationService : IPushNotificationService
         _logger = logger;
     }
 
-    public async Task SendAsync(string deviceToken, string title, string body, CancellationToken cancellationToken = default)
+    public async Task<bool> SendAsync(string deviceToken, string title, string body, CancellationToken cancellationToken = default)
     {
         Message message = new Message
         {
@@ -36,11 +36,13 @@ public class FcmPushNotificationService : IPushNotificationService
             string messageId = await FirebaseMessaging.DefaultInstance.SendAsync(message, cancellationToken);
 
             _logger.LogInformation("Push notification sent. MessageId: {MessageId}", messageId);
+            return true;
         }
-        catch (FirebaseMessagingException ex) when (ex.MessagingErrorCode == MessagingErrorCode.Unregistered)
+        catch (FirebaseMessagingException ex) when (ex.MessagingErrorCode is MessagingErrorCode.Unregistered or MessagingErrorCode.SenderIdMismatch)
         {
             _logger.LogWarning("FCM token is no longer valid for device. Token prefix: {Prefix}...",
                 deviceToken[..Math.Min(10, deviceToken.Length)]);
+            return false;
         }
         catch (Exception ex)
         {

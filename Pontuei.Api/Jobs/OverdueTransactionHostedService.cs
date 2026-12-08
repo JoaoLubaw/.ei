@@ -1,8 +1,6 @@
-using Pontuei.Api.Data;
-using Pontuei.Api.Interfaces.Services;
-using Microsoft.EntityFrameworkCore;
+using Pontuei.Api.Commons;
 using Pontuei.Api.Interfaces.Jobs;
-using Pontuei.Api.Interfaces.Repositories;
+using Pontuei.Api.Interfaces.Services;
 
 namespace Pontuei.Api.Jobs;
 
@@ -48,9 +46,9 @@ public class OverdueTransactionHostedService : BackgroundService
         try
         {
             await using AsyncServiceScope scope = _scopeFactory.CreateAsyncScope();
-            IConfigurationService _configurationService = scope.ServiceProvider.GetRequiredService<IConfigurationService>();
+            IConfigurationService configurationService = scope.ServiceProvider.GetRequiredService<IConfigurationService>();
 
-            TimeOnly time = await _configurationService.GetNotificationTimeAsync();
+            TimeOnly time = await configurationService.GetNotificationTimeAsync();
 
             return time;
         }
@@ -79,10 +77,9 @@ public class OverdueTransactionHostedService : BackgroundService
 
     private static TimeSpan CalculateDelayUntilNextRun(TimeOnly targetTime)
     {
-        string tzId = OperatingSystem.IsWindows() ? "E. South America Standard Time" : "America/Sao_Paulo";
-        TimeZoneInfo tz = TimeZoneInfo.FindSystemTimeZoneById(tzId);
+        TimeZoneInfo tz = BrazilTime.TimeZone;
 
-        DateTime nowBrazil = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz);
+        DateTime nowBrazil = BrazilTime.Now;
         DateTime nextRunBrazil = nowBrazil.Date.Add(targetTime.ToTimeSpan());
 
         if (nowBrazil >= nextRunBrazil)

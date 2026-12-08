@@ -1,39 +1,31 @@
+using Pontuei.Shared.Enums;
+
 namespace Pontuei.Api.Interfaces.Services;
 
+/// <summary>
+/// Private storage for transaction media (receipts, screenshots, PDFs) on an S3-compatible server.
+/// </summary>
 public interface IStorageService
 {
     /// <summary>
-    /// Uploads a file to the storage bucket and returns the public URL of the uploaded file.
+    /// Name of the private bucket that holds transaction media.
     /// </summary>
-    /// <param name="file"></param>
-    /// <param name="userId"></param>
-    /// <param name="transactionId"></param>
-    /// <returns></returns>
-    Task<string> UploadFileAsync(IFormFile file, Guid userId, Guid transactionId);
+    string MediaBucket { get; }
 
     /// <summary>
-    /// Deletes a file from the storage bucket by its public URL.
-    /// Returns <c>false</c> when the file was not found in the bucket.
+    /// Uploads a transaction media file whose type was already validated by content
+    /// (images are re-encoded to WebP, upright and downscaled; PDFs are stored as-is).
+    /// Returns the storage path (<c>/{bucket}/{userId}/{transactionId}/{guid}.{ext}</c>).
     /// </summary>
-    /// <param name="fileUrl"></param>
-    /// <returns></returns>
+    Task<string> UploadMediaAsync(IFormFile file, TransactionMediaFileType fileType, Guid userId, Guid transactionId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Deletes a media file given the path returned by <see cref="UploadMediaAsync"/>.
+    /// </summary>
     Task DeleteFileAsync(string fileUrl);
 
     /// <summary>
-    /// Uploads a file to the storage bucket from a <see cref="Stream"/> and returns the public URL of the uploaded file.
+    /// Generates a time-limited URL for a private object, signed for the public storage endpoint.
     /// </summary>
-    /// <param name="stream"></param>
-    /// <param name="fileName"></param>
-    /// <param name="contentType"></param>
-    /// <returns></returns>
-    Task<string> UploadFileFromStreamAsync(Stream stream, string fileName, string contentType);
-
-    /// <summary>
-    /// Generates a pre-signed URL for accessing a file in the storage bucket.
-    /// </summary>
-    /// <param name="bucketName"></param>
-    /// <param name="objectKey"></param>
-    /// <param name="expirationInMinutes"></param>
-    /// <returns></returns>
     string GeneratePreSignedUrl(string bucketName, string objectKey, int expirationInMinutes = 60);
 }

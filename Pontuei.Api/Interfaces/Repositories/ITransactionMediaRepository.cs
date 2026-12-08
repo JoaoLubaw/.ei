@@ -1,56 +1,38 @@
-
 using Pontuei.Shared.Dtos.Requests;
 using Pontuei.Api.Models;
 
 namespace Pontuei.Api.Interfaces.Repositories;
 
-/// <summary>
-/// Data-access contract for the <c>transaction_media</c> table.
-/// Manages receipt images and screenshots attached to transactions
-/// (the "Mídias" section on the transaction detail screen).
-/// </summary>
 public interface ITransactionMediaRepository
 {
     /// <summary>
-    /// Returns the media entry with the given <paramref name="transactionMediaId"/>,
-    /// or <c>null</c> when not found.
+    /// Returns the non-deleted media entry with the given id, or <c>null</c>.
     /// </summary>
     Task<TransactionMedia?> GetByIdAsync(Guid transactionMediaId);
 
     /// <summary>
-    /// Returns all media entries for the given transaction, ordered by
-    /// <c>transaction_media_display_order</c> ascending.
+    /// Returns the non-deleted media of a transaction, ordered by display order.
     /// </summary>
     IQueryable<TransactionMedia> GetByTransactionIdAsync(Guid transactionId);
 
     /// <summary>
-    /// Persists a new media entry and returns the saved entity.
+    /// Adds a new media entry (not committed).
     /// </summary>
     Task<TransactionMedia> CreateAsync(Transaction transaction, UpsertTransactionMediaRequestDto media, string createdBy);
 
     /// <summary>
-    /// Creates all media entries for a transaction atomically.
+    /// Adds several media entries (not committed).
     /// </summary>
-    /// <param name="transaction"></param>
-    /// <param name="medias"></param>
-    /// <param name="createdBy"></param>
-    /// <returns></returns>
     Task BatchCreateAsync(Transaction transaction, IEnumerable<UpsertTransactionMediaRequestDto> medias, string createdBy);
 
     /// <summary>
-    /// Replaces all media entries for a transaction atomically.
-    /// Deletes existing rows not present in <paramref name="medias"/> and inserts the new ones.
-    /// Used by the "Salvar" action on the Mídias edit screen.
+    /// Keeps the media in <paramref name="keepMediaIds"/> (in that order), removes the rest and appends
+    /// <paramref name="newMedias"/>. Returns the removed entries (not committed).
     /// </summary>
-    Task BulkReplaceAsync(Transaction transaction, IEnumerable<UpsertTransactionMediaRequestDto> medias, string updatedBy);
+    Task<List<TransactionMedia>> ReplaceAsync(Transaction transaction, IReadOnlyList<Guid> keepMediaIds, IEnumerable<UpsertTransactionMediaRequestDto> newMedias, string updatedBy);
 
     /// <summary>
-    /// Deletes a single media entry by ID.
+    /// Removes a single media entry (not committed).
     /// </summary>
     Task DeleteAsync(TransactionMedia media, string deletedBy);
-
-    /// <summary>
-    /// Deletes all media entries for the given transaction.
-    /// </summary>
-    Task DeleteAllByTransactionAsync(Transaction transaction);
 }

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
+using Pontuei.Api.Commons;
 using Pontuei.Api.Data;
 
 using Pontuei.Shared.Dtos.Requests;
@@ -17,14 +18,14 @@ public class TransactionRepository : BaseRepository, ITransactionRepository
 
     /// <summary>
     /// Returns the transaction with the given <paramref name="transactionId"/>,
-    /// including the <c>LoyaltyProgram</c> and <c>TransactionMedias</c> navigation
-    /// properties. Returns <c>null</c> when not found.
+    /// including the <c>LoyaltyProgram</c> and the non-deleted <c>TransactionMedias</c>.
+    /// Returns <c>null</c> when not found.
     /// </summary>
     public async Task<Transaction?> GetCompleteByIdAsync(Guid transactionId, bool verifyDeleted = true)
     {
         return await _dbContext.Transactions
             .Include(t => t.LoyaltyProgram)
-            .Include(t => t.TransactionMedias)
+            .Include(t => t.TransactionMedias.Where(m => !m.IsDeleted).OrderBy(m => m.TransactionMediaDisplayOrder))
             .FirstOrDefaultAsync(t => t.TransactionId == transactionId && (!verifyDeleted || !t.IsDeleted));
     }
 
@@ -32,9 +33,6 @@ public class TransactionRepository : BaseRepository, ITransactionRepository
     /// Returns the transaction with the given <paramref name="transactionId"/>,
     /// or <c>null</c> when not found. Does not include navigation properties.
     /// </summary>
-    /// <param name="transactionId"></param>
-    /// <param name="verifyDeleted"></param>
-    /// <returns></returns>
     public async Task<Transaction?> GetByIdAsync(Guid transactionId, bool verifyDeleted = true)
     {
         return await _dbContext.Transactions
@@ -42,9 +40,8 @@ public class TransactionRepository : BaseRepository, ITransactionRepository
     }
 
     /// <summary>
-    /// Returns all transactions for the given user,
-    /// including <c>LoyaltyProgram</c>. Ordered by <c>transaction_purchase_date</c> descending.
-    /// These are the rows shown in the home-screen "Transações esperadas" list.
+    /// Returns all transactions for the given user, including <c>LoyaltyProgram</c>.
+    /// Ordered by <c>transaction_purchase_date</c> descending.
     /// </summary>
     public IQueryable<Transaction> GetAllByUserIdAsync(Guid userId)
     {
@@ -55,37 +52,23 @@ public class TransactionRepository : BaseRepository, ITransactionRepository
     }
 
     /// <summary>
-    /// Returns all pending transactions for the given user filtered to a specific
-    /// loyalty program. Used when rendering the per-program card on the home screen.
+    /// Returns the user's "open" transactions — still waiting for points — i.e.
+    /// <see cref="TransactionStatus.Pending"/> and <see cref="TransactionStatus.Late"/>.
+    /// Used by the home dashboard (late ones are highlighted in the app).
     /// </summary>
-    /// <param name="userId"></param>
-    /// <returns></returns>
-    public async Task<List<Transaction>> GetAllPendingByUserIdAsync(Guid userId)
+    public async Task<List<Transaction>> GetAllOpenByUserIdAsync(Guid userId)
     {
         return await GetAllByUserIdAsync(userId)
-                    .Include(t => t.LoyaltyProgram)
-                    .Where(t => t.TransactionStatus == TransactionStatus.Pending)
-                    .ToListAsync();
+            .Where(t => t.TransactionStatus == TransactionStatus.Pending || t.TransactionStatus == TransactionStatus.Late)
+            .ToListAsync();
     }
 
     /// <summary>
-    /// Returns all pending transactions for the given user filtered to a specific
-    /// loyalty program. Used when rendering the per-program card on the home screen.
-    /// </summary>
-    public IQueryable<Transaction> GetPendingByUserAndProgramAsync(Guid userId, int loyaltyProgramId)
-    {
-        return _dbContext.Transactions
-            .Where(t => t.UserId == userId && t.LoyaltyProgramId == loyaltyProgramId && !t.IsDeleted)
-            .OrderByDescending(t => t.TransactionPurchaseDate);
-    }
-
-    /// <summary>
-    /// Persists a new transaction (and its associated media, when provided via
-    /// cascade) and returns the saved entity.
+    /// Persists a new transaction and returns the tracked entity.
     /// </summary>
     public Task<Transaction> CreateAsync(CreateTransactionRequestDto transactionDto, Guid userId, string createdBy)
     {
-        TransactionStatus status = DetermineTransactionStatus(transactionDto.TransactionPurchaseDate, transactionDto.TransactionItemReceiptDate, transactionDto.TransactionReceiptDeadlineDays);
+        TransactionStatus status = DetermineOpenStatus(transactionDto.TransactionPurchaseDate, transactionDto.TransactionItemReceiptDate, transactionDto.TransactionReceiptDeadlineDays);
 
         Transaction transaction = new Transaction
         {
@@ -93,9 +76,10 @@ public class TransactionRepository : BaseRepository, ITransactionRepository
             LoyaltyProgramId = transactionDto.LoyaltyProgramId,
             TransactionPurchaseDate = transactionDto.TransactionPurchaseDate,
             TransactionStatus = status,
+            TransactionStatusUpdatedAt = status == TransactionStatus.Late ? BrazilTime.Today : null,
             TransactionTotalValue = transactionDto.TransactionTotalValue,
-            TransactionDescription = transactionDto.TransactionDescription,
-            TransactionStore = transactionDto.TransactionStore,
+            TransactionDescription = transactionDto.TransactionDescription.Trim(),
+            TransactionStore = transactionDto.TransactionStore.Trim(),
             TransactionEstimatedPoints = transactionDto.TransactionTotalValue * transactionDto.TransactionPointsPerReal,
             TransactionItemReceiptDate = transactionDto.TransactionItemReceiptDate,
             TransactionPointsPerReal = transactionDto.TransactionPointsPerReal,
@@ -110,8 +94,9 @@ public class TransactionRepository : BaseRepository, ITransactionRepository
     }
 
     /// <summary>
-    /// Applies field-level changes to an existing transaction row and returns the
-    /// updated entity.
+    /// Applies field-level changes to an existing transaction row and returns the updated entity.
+    /// Estimated points are always recalculated from the resulting value × points-per-real, and
+    /// open transactions (Pending/Late) have their status re-evaluated against the new deadline.
     /// </summary>
     public Task<Transaction> UpdateAsync(
             Transaction transaction,
@@ -120,7 +105,7 @@ public class TransactionRepository : BaseRepository, ITransactionRepository
             string updatedBy
         )
     {
-        _dbContext.Attach(transaction);
+        EnsureTracked(transaction);
 
         if (transactionDto.TransactionPurchaseDate.HasValue && transactionDto.TransactionPurchaseDate.Value != transaction.TransactionPurchaseDate)
         {
@@ -134,15 +119,15 @@ public class TransactionRepository : BaseRepository, ITransactionRepository
             _dbContext.Entry(transaction).Property(t => t.TransactionTotalValue).IsModified = true;
         }
 
-        if (transactionDto.TransactionDescription != null && transactionDto.TransactionDescription != transaction.TransactionDescription)
+        if (transactionDto.TransactionDescription != null && transactionDto.TransactionDescription.Trim() != transaction.TransactionDescription)
         {
-            transaction.TransactionDescription = transactionDto.TransactionDescription;
+            transaction.TransactionDescription = transactionDto.TransactionDescription.Trim();
             _dbContext.Entry(transaction).Property(t => t.TransactionDescription).IsModified = true;
         }
 
-        if (transactionDto.TransactionStore != null && transactionDto.TransactionStore != transaction.TransactionStore)
+        if (transactionDto.TransactionStore != null && transactionDto.TransactionStore.Trim() != transaction.TransactionStore)
         {
-            transaction.TransactionStore = transactionDto.TransactionStore;
+            transaction.TransactionStore = transactionDto.TransactionStore.Trim();
             _dbContext.Entry(transaction).Property(t => t.TransactionStore).IsModified = true;
         }
 
@@ -167,77 +152,80 @@ public class TransactionRepository : BaseRepository, ITransactionRepository
         if (newLoyaltyProgram != null && newLoyaltyProgram.LoyaltyProgramId != transaction.LoyaltyProgramId)
         {
             transaction.LoyaltyProgramId = newLoyaltyProgram.LoyaltyProgramId;
+            transaction.LoyaltyProgram = newLoyaltyProgram;
             _dbContext.Entry(transaction).Property(t => t.LoyaltyProgramId).IsModified = true;
         }
 
-        if (transactionDto.TransactionPointsPerReal.HasValue && transactionDto.TransactionTotalValue.HasValue)
+        // Always derived from the final values, so changing only one of the two factors still updates it.
+        decimal newEstimatedPoints = transaction.TransactionTotalValue * transaction.TransactionPointsPerReal;
+        if (newEstimatedPoints != transaction.TransactionEstimatedPoints)
         {
-            decimal newEstimatedPoints = transactionDto.TransactionTotalValue.Value * transactionDto.TransactionPointsPerReal.Value;
+            transaction.TransactionEstimatedPoints = newEstimatedPoints;
+            _dbContext.Entry(transaction).Property(t => t.TransactionEstimatedPoints).IsModified = true;
+        }
 
-            if (newEstimatedPoints != transaction.TransactionEstimatedPoints)
+        // Only open transactions follow the deadline; Received/Disputed are final user decisions.
+        if (transaction.TransactionStatus is TransactionStatus.Pending or TransactionStatus.Late)
+        {
+            TransactionStatus newStatus = DetermineOpenStatus(transaction.TransactionPurchaseDate, transaction.TransactionItemReceiptDate, transaction.TransactionReceiptDeadlineDays);
+            if (newStatus != transaction.TransactionStatus)
             {
-                transaction.TransactionEstimatedPoints = newEstimatedPoints;
-                _dbContext.Entry(transaction).Property(t => t.TransactionEstimatedPoints).IsModified = true;
+                transaction.TransactionStatus = newStatus;
+                transaction.TransactionStatusUpdatedAt = BrazilTime.Today;
+                _dbContext.Entry(transaction).Property(t => t.TransactionStatus).IsModified = true;
+                _dbContext.Entry(transaction).Property(t => t.TransactionStatusUpdatedAt).IsModified = true;
             }
         }
 
-        TransactionStatus newStatus = DetermineTransactionStatus(transaction.TransactionPurchaseDate, transaction.TransactionItemReceiptDate, transaction.TransactionReceiptDeadlineDays);
-        if (newStatus != transaction.TransactionStatus)
-        {
-            transaction.TransactionStatus = newStatus;
-            _dbContext.Entry(transaction).Property(t => t.TransactionStatus).IsModified = true;
-        }
-
         transaction.UpdateTime = DateTime.UtcNow;
         _dbContext.Entry(transaction).Property(t => t.UpdateTime).IsModified = true;
 
         transaction.UpdateUser = updatedBy;
         _dbContext.Entry(transaction).Property(t => t.UpdateUser).IsModified = true;
-
-        return Task.FromResult(transaction);
-    }
-
-    public Task<Transaction> UpdateStatusAsync(Transaction transaction, TransactionStatus newStatus, decimal? actualReceivedPoints, DateOnly? statusEffectiveDate, string updatedBy)
-    {
-        if (newStatus != transaction.TransactionStatus)
-        {
-            transaction.TransactionStatus = newStatus;
-            _dbContext.Entry(transaction).Property(t => t.TransactionStatus).IsModified = true;
-        }
-
-        if (actualReceivedPoints.HasValue)
-        {
-            transaction.TransactionActualReceivedPoints = actualReceivedPoints.Value;
-            _dbContext.Entry(transaction).Property(t => t.TransactionActualReceivedPoints).IsModified = true;
-        }
-        else
-        {
-            transaction.TransactionActualReceivedPoints = transaction.TransactionEstimatedPoints;
-            _dbContext.Entry(transaction).Property(t => t.TransactionActualReceivedPoints).IsModified = true;
-        }
-
-        transaction.UpdateTime = DateTime.UtcNow;
-        _dbContext.Entry(transaction).Property(t => t.UpdateTime).IsModified = true;
-
-        transaction.UpdateUser = updatedBy;
-        _dbContext.Entry(transaction).Property(t => t.UpdateUser).IsModified = true;
-
-        if (statusEffectiveDate.HasValue)
-        {
-            transaction.TransactionStatusUpdatedAt = statusEffectiveDate.Value;
-            _dbContext.Entry(transaction).Property(t => t.TransactionStatusUpdatedAt).IsModified = true;
-        }
 
         return Task.FromResult(transaction);
     }
 
     /// <summary>
-    /// Deletes a transaction row and its associated media rows (cascade).
-    /// Returns <c>false</c> when no matching row is found.
+    /// Applies a user-driven status transition (Received / Disputed).
+    /// <list type="bullet">
+    /// <item><c>Received</c>: actual points = informed value, or the estimate when not informed.</item>
+    /// <item><c>Disputed</c>: actual points are only stored when explicitly informed (partial credit).</item>
+    /// </list>
+    /// The status date defaults to today (Brasília) when not informed.
+    /// </summary>
+    public Task<Transaction> UpdateStatusAsync(Transaction transaction, TransactionStatus newStatus, decimal? actualReceivedPoints, DateOnly? statusEffectiveDate, string updatedBy)
+    {
+        EnsureTracked(transaction);
+
+        transaction.TransactionStatus = newStatus;
+        _dbContext.Entry(transaction).Property(t => t.TransactionStatus).IsModified = true;
+
+        decimal? newActualPoints = newStatus == TransactionStatus.Received
+            ? actualReceivedPoints ?? transaction.TransactionEstimatedPoints
+            : actualReceivedPoints;
+
+        transaction.TransactionActualReceivedPoints = newActualPoints;
+        _dbContext.Entry(transaction).Property(t => t.TransactionActualReceivedPoints).IsModified = true;
+
+        transaction.TransactionStatusUpdatedAt = statusEffectiveDate ?? BrazilTime.Today;
+        _dbContext.Entry(transaction).Property(t => t.TransactionStatusUpdatedAt).IsModified = true;
+
+        transaction.UpdateTime = DateTime.UtcNow;
+        _dbContext.Entry(transaction).Property(t => t.UpdateTime).IsModified = true;
+
+        transaction.UpdateUser = updatedBy;
+        _dbContext.Entry(transaction).Property(t => t.UpdateUser).IsModified = true;
+
+        return Task.FromResult(transaction);
+    }
+
+    /// <summary>
+    /// Soft-deletes a transaction and its media rows.
     /// </summary>
     public Task DeleteAsync(Transaction transaction, string deletedBy)
     {
-        _dbContext.Attach(transaction);
+        EnsureTracked(transaction);
 
         transaction.IsDeleted = true;
         _dbContext.Entry(transaction).Property(t => t.IsDeleted).IsModified = true;
@@ -263,30 +251,13 @@ public class TransactionRepository : BaseRepository, ITransactionRepository
         return Task.CompletedTask;
     }
 
-    private TransactionStatus DetermineTransactionStatus(DateOnly purchaseDate, DateOnly? itemReceiptDate, int receiptDeadlineDays)
+    /// <summary>
+    /// Status of an open transaction given its dates: Late when the deadline has passed (Brasília), else Pending.
+    /// </summary>
+    private static TransactionStatus DetermineOpenStatus(DateOnly purchaseDate, DateOnly? itemReceiptDate, int receiptDeadlineDays)
     {
-        DateOnly? deadlineDate = null;
+        DateOnly deadline = Transaction.ComputeDeadline(purchaseDate, itemReceiptDate, receiptDeadlineDays);
 
-        if (itemReceiptDate.HasValue)
-        {
-            deadlineDate = itemReceiptDate.Value.AddDays(receiptDeadlineDays);
-        }
-
-        if (deadlineDate.HasValue)
-        {
-            string timeZoneId = OperatingSystem.IsWindows() ? "E. South America Standard Time" : "America/Sao_Paulo";
-            TimeZoneInfo brazilTimeZone = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
-
-            DateTime localNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, brazilTimeZone);
-
-            DateOnly todayLocal = DateOnly.FromDateTime(localNow);
-
-            if (todayLocal > deadlineDate)
-            {
-                return TransactionStatus.Late;
-            }
-        }
-
-        return TransactionStatus.Pending;
+        return BrazilTime.Today > deadline ? TransactionStatus.Late : TransactionStatus.Pending;
     }
 }

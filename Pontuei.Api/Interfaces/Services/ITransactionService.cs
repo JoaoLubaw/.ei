@@ -84,19 +84,12 @@ public interface ITransactionService
     /// </summary>
     /// <exception cref="KeyNotFoundException">Thrown when the transaction is not found.</exception>
     /// <exception cref="UnauthorizedAccessException">Thrown when the transaction does not belong to <paramref name="userId"/>.</exception>
-    Task<ApiResult<TransactionMediaDto>> AddMediaAsync(Guid userId, Guid transactionId, UpsertTransactionMediaRequestDto dto, Guid currentUserId);
+    Task<ApiResult<TransactionMediaDto>> AddMediaAsync(Guid userId, Guid transactionId, IFormFile file, Guid currentUserId);
 
     /// <summary>
-    /// Replaces all media entries for a transaction atomically (Salvar on Mídias screen).
+    /// Keeps <paramref name="keepMediaIds"/> (in that order), removes the other media and appends <paramref name="newFiles"/>.
     /// </summary>
-    /// <exception cref="KeyNotFoundException">Thrown when the transaction is not found.</exception>
-    /// <exception cref="UnauthorizedAccessException">Thrown when the transaction does not belong to <paramref name="userId"/>.</exception>
-    Task<ApiResult<IEnumerable<TransactionMediaDto>>> BulkReplaceMediaAsync(Guid userId, Guid transactionId, IEnumerable<UpsertTransactionMediaRequestDto> dtos, Guid currentUserId);
+    Task<ApiResult<IEnumerable<TransactionMediaDto>>> ReplaceMediaAsync(Guid userId, Guid transactionId, IReadOnlyList<Guid> keepMediaIds, IReadOnlyList<IFormFile> newFiles, Guid currentUserId);
 
-    /// <summary>
-    /// Removes a single media entry from a transaction.
-    /// </summary>
-    /// <exception cref="KeyNotFoundException">Thrown when the media entry or transaction is not found.</exception>
-    /// <exception cref="UnauthorizedAccessException">Thrown when the transaction does not belong to <paramref name="userId"/>.</exception>
     Task<ApiResult<TransactionMediaDto>> DeleteMediaAsync(Guid userId, Guid transactionId, Guid transactionMediaId, Guid currentUserId);
 }

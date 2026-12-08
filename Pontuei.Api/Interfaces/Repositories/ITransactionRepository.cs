@@ -37,21 +37,12 @@ public interface ITransactionRepository
     IQueryable<Transaction> GetAllByUserIdAsync(Guid userId);
 
     /// <summary>
-    /// Returns all pending transactions for the given user filtered to a specific
-    /// loyalty program. Used when rendering the per-program card on the home screen.
-    /// </summary>
-    IQueryable<Transaction> GetPendingByUserAndProgramAsync(
-        Guid userId,
-        int loyaltyProgramId
-    );
-
-    /// <summary>
     /// Returns all pending transactions for the given user filtered to a specific status. 
     /// Used when rendering the per-program card on the home screen.
     /// </summary>
     /// <param name="userId"></param>
     /// <returns></returns>
-    Task<List<Transaction>> GetAllPendingByUserIdAsync(Guid userId);
+    Task<List<Transaction>> GetAllOpenByUserIdAsync(Guid userId);
 
     /// <summary>
     /// Persists a new transaction (and its associated media, when provided via

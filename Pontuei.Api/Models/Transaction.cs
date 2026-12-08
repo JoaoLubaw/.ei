@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations.Schema;
 using System.Runtime.Serialization;
 
+using Pontuei.Api.Commons;
 using Pontuei.Shared.Enums;
 
 namespace Pontuei.Api.Models;
@@ -107,20 +108,26 @@ public class Transaction : BaseEntity
     public DateOnly? TransactionStatusUpdatedAt { get; set; }
 
     /// <summary>
-    /// Gets the deadline for the transaction receipt based on the purchase date and the allowed number of days for receipt.
-    /// This property is calculated by adding the TransactionReceiptDeadlineDays to the TransactionPurchaseDate, 
-    /// and it is used to determine if the transaction is overdue for item verification.
+    /// Date by which the points should have been credited:
+    /// <c>(item receipt date, or purchase date when the item hasn't been received yet) + deadline days</c>.
     /// </summary>
     [IgnoreDataMember]
-    public DateOnly? Deadline => TransactionItemReceiptDate?.AddDays(TransactionReceiptDeadlineDays);
+    public DateOnly Deadline => ComputeDeadline(TransactionPurchaseDate, TransactionItemReceiptDate, TransactionReceiptDeadlineDays);
 
     /// <summary>
-    /// Gets a value indicating whether the transaction is overdue based on its status and the calculated deadline.
-    /// A transaction is considered overdue if its status is pending and the current date exceeds the calculated deadline for item receipt. 
-    /// This property is used to identify transactions that require attention or follow-up for verification.
+    /// <c>true</c> when the transaction is already flagged as <see cref="TransactionStatus.Late"/>,
+    /// or is still <see cref="TransactionStatus.Pending"/> and its deadline has passed (Brasília time).
     /// </summary>
     [IgnoreDataMember]
-    public bool IsOverdue => TransactionStatus == TransactionStatus.Pending && DateOnly.FromDateTime(DateTime.UtcNow) > Deadline;
+    public bool IsOverdue =>
+        TransactionStatus == TransactionStatus.Late ||
+        (TransactionStatus == TransactionStatus.Pending && BrazilTime.Today > Deadline);
+
+    /// <summary>
+    /// Shared deadline rule, so repositories and jobs compute it exactly like the entity does.
+    /// </summary>
+    public static DateOnly ComputeDeadline(DateOnly purchaseDate, DateOnly? itemReceiptDate, int deadlineDays) =>
+        (itemReceiptDate ?? purchaseDate).AddDays(deadlineDays);
 
     [IgnoreDataMember]
     public virtual ICollection<TransactionMedia> TransactionMedias { get; set; } = new List<TransactionMedia>();

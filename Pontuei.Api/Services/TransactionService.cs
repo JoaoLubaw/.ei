@@ -1,6 +1,7 @@
 using System.Net;
 using Mapster;
 using Microsoft.EntityFrameworkCore;
+using Pontuei.Api.Commons;
 using Pontuei.Shared.Dtos.Objects;
 using Pontuei.Shared.Dtos.Requests;
 using Pontuei.Shared.Dtos.Responses;
@@ -19,7 +20,6 @@ public class TransactionService : ITransactionService
     private readonly ITransactionMediaRepository _transactionMediaRepository;
     private readonly IUserRepository _userRepository;
     private readonly IStorageService _storageService;
-    private readonly IConfiguration _configuration;
     private readonly IUnitOfWork _unitOfWork;
     private readonly ILogger<TransactionService> _logger;
 
@@ -30,7 +30,6 @@ public class TransactionService : ITransactionService
         ITransactionMediaRepository transactionMediaRepository,
         IUserRepository userRepository,
         IStorageService storageService,
-        IConfiguration configuration,
         IUnitOfWork unitOfWork,
         ILogger<TransactionService> logger)
     {
@@ -40,11 +39,14 @@ public class TransactionService : ITransactionService
         _transactionMediaRepository = transactionMediaRepository;
         _userRepository = userRepository;
         _storageService = storageService;
-        _configuration = configuration;
         _unitOfWork = unitOfWork;
         _logger = logger;
     }
 
+    /// <summary>
+    /// Home dashboard: the user's top 3 programs (by display order) plus an "Outros" card.
+    /// Lists every open transaction — Pending and Late (late ones are highlighted by the app).
+    /// </summary>
     public async Task<ApiResult<GetDashboardSummaryResponseDto>> GetDashboardSummaryAsync(Guid userId, Guid currentUserId)
     {
         User? loggedUser = await _userRepository.GetByIdAsync(currentUserId);
@@ -77,39 +79,29 @@ public class TransactionService : ITransactionService
 
         HashSet<int> top3ProgramIds = top3Programs.Select(p => p.LoyaltyProgramId).ToHashSet();
 
-        List<Transaction> pendingTransactions = await _transactionRepository.GetAllPendingByUserIdAsync(userId);
+        // Late transactions first, then most recent purchases.
+        List<Transaction> openTransactions = (await _transactionRepository.GetAllOpenByUserIdAsync(userId))
+            .OrderByDescending(t => t.IsOverdue)
+            .ThenByDescending(t => t.TransactionPurchaseDate)
+            .ToList();
 
         GetDashboardSummaryResponseDto response = new GetDashboardSummaryResponseDto();
 
-        if (top3Programs.Count == 0)
-        {
-            response.Others.TotalPendingPoints = pendingTransactions.Sum(t => t.TransactionEstimatedPoints);
-            response.Others.PendingTransactions = pendingTransactions.Adapt<List<TransactionDto>>();
-
-            return new ApiResult<GetDashboardSummaryResponseDto>(
-                InternalResultCode.NO_ERROR,
-                HttpStatusCode.OK,
-                response
-            );
-        }
-
         foreach (LoyaltyProgram program in top3Programs)
         {
-            List<Transaction> programTransactions = pendingTransactions
+            List<Transaction> programTransactions = openTransactions
                 .Where(t => t.LoyaltyProgramId == program.LoyaltyProgramId)
                 .ToList();
 
             response.TopPrograms.Add(new DashboardProgramCardDto
             {
                 LoyaltyProgram = program.Adapt<LoyaltyProgramDto>(),
-
                 TotalPendingPoints = programTransactions.Sum(t => t.TransactionEstimatedPoints),
-
                 PendingTransactions = programTransactions.Adapt<List<TransactionDto>>()
             });
         }
 
-        List<Transaction> otherTransactions = pendingTransactions
+        List<Transaction> otherTransactions = openTransactions
             .Where(t => !top3ProgramIds.Contains(t.LoyaltyProgramId))
             .ToList();
 
@@ -127,11 +119,8 @@ public class TransactionService : ITransactionService
     }
 
     /// <summary>
-    /// Returns the full detail of a transaction, including media, for display
-    /// on the "Detalhes de transação" screen.
+    /// Returns the full detail of a transaction, including (signed) media URLs.
     /// </summary>
-    /// <exception cref="KeyNotFoundException">Thrown when the transaction is not found.</exception>
-    /// <exception cref="UnauthorizedAccessException">Thrown when the transaction does not belong to <paramref name="userId"/>.</exception>
     public async Task<ApiResult<TransactionDetailResponseDto>> GetByIdAsync(Guid userId, Guid transactionId, Guid currentUserId)
     {
         User? loggedUser = await _userRepository.GetByIdAsync(currentUserId);
@@ -152,7 +141,6 @@ public class TransactionService : ITransactionService
                 InternalResultCode.NOT_ALLOWED_TO_GET_THIS_USER,
                 HttpStatusCode.Forbidden,
                 null);
-
         }
 
         Transaction? transaction = await _transactionRepository.GetCompleteByIdAsync(transactionId);
@@ -165,27 +153,16 @@ public class TransactionService : ITransactionService
                 null);
         }
 
-        TransactionDetailResponseDto responseDto = transaction.Adapt<TransactionDetailResponseDto>();
-
-        if (responseDto.Medias != null)
-        {
-            SignMediaUrls(responseDto.Medias);
-        }
-
         return new ApiResult<TransactionDetailResponseDto>(
             InternalResultCode.NO_ERROR,
             HttpStatusCode.OK,
-            responseDto
+            ToDetailDto(transaction)
         );
     }
 
     /// <summary>
-    /// Returns all transactions for a given user, optionally filtered by status and/or loyalty program.
-    /// Results are ordered by creation time descending, as shown on the "Minhas transações" screen.
+    /// Returns the user's transactions, optionally filtered, ordered by purchase date descending.
     /// </summary>
-    /// <param name="userId"></param>
-    /// <param name="dto"></param>
-    /// <returns></returns>
     public async Task<ApiResult<GetTransactionsResponseDto>> GetAllAsync(Guid userId, GetTransactionsRequestDto dto, Guid currentUserId)
     {
         User? loggedUser = await _userRepository.GetByIdAsync(currentUserId);
@@ -204,29 +181,20 @@ public class TransactionService : ITransactionService
 
             return new ApiResult<GetTransactionsResponseDto>(
                 InternalResultCode.NOT_ALLOWED_TO_GET_THIS_USER,
-                    HttpStatusCode.Forbidden,
-                    null);
+                HttpStatusCode.Forbidden,
+                null);
         }
 
-        IQueryable<Transaction> query = _transactionRepository.GetAllByUserIdAsync(userId);
-        ApplyFilters(query, dto);
+        (dto.Page, dto.Size) = Pagination.Normalize(dto.Page, dto.Size);
+
+        IQueryable<Transaction> query = ApplyFilters(_transactionRepository.GetAllByUserIdAsync(userId), dto);
 
         int totalElements = await query.CountAsync();
-        int totalPages = (int)Math.Ceiling((double)totalElements / dto.Size);
-        int skip = (dto.Page - 1) * dto.Size;
 
         List<Transaction> transactions = await query
-            .Skip(skip)
+            .Skip(Pagination.Skip(dto.Page, dto.Size))
             .Take(dto.Size)
             .ToListAsync();
-
-        if (dto.Filters?.IsOverdue == true)
-        {
-            transactions = transactions.Where(t => t.IsOverdue).ToList();
-
-            totalElements = transactions.Count;
-            totalPages = (int)Math.Ceiling((double)totalElements / dto.Size);
-        }
 
         return new ApiResult<GetTransactionsResponseDto>(
             InternalResultCode.NO_ERROR,
@@ -236,43 +204,53 @@ public class TransactionService : ITransactionService
                 Page = dto.Page,
                 Size = dto.Size,
                 TotalElements = totalElements,
-                TotalPages = totalPages,
+                TotalPages = Pagination.TotalPages(totalElements, dto.Size),
                 Transactions = transactions.Adapt<List<TransactionDto>>()
             }
         );
     }
 
-    IQueryable<Transaction> ApplyFilters(IQueryable<Transaction> query, GetTransactionsRequestDto dto)
+    private static IQueryable<Transaction> ApplyFilters(IQueryable<Transaction> query, GetTransactionsRequestDto dto)
     {
-        if (dto.Filters == null)
-        {
+        TransactionFiltersDto? filters = dto.Filters;
+
+        if (filters == null)
             return query;
+
+        if (filters.TransactionId.HasValue)
+            query = query.Where(t => t.TransactionId == filters.TransactionId.Value);
+
+        if (filters.LoyaltyProgramId.HasValue)
+            query = query.Where(t => t.LoyaltyProgramId == filters.LoyaltyProgramId.Value);
+
+        if (filters.TransactionStatus.HasValue)
+            query = query.Where(t => t.TransactionStatus == filters.TransactionStatus.Value);
+
+        if (filters.TransactionPurchaseDate.HasValue)
+            query = query.Where(t => t.TransactionPurchaseDate == filters.TransactionPurchaseDate.Value);
+
+        if (!string.IsNullOrWhiteSpace(filters.TransactionStore))
+            query = query.Where(t => EF.Functions.ILike(t.TransactionStore, "%" + filters.TransactionStore + "%"));
+
+        if (filters.IsOverdue.HasValue)
+        {
+            // Same rule as Transaction.IsOverdue, translated to SQL so it runs before paging.
+            DateOnly today = BrazilTime.Today;
+            bool overdue = filters.IsOverdue.Value;
+
+            query = query.Where(t =>
+                (t.TransactionStatus == TransactionStatus.Late ||
+                 (t.TransactionStatus == TransactionStatus.Pending &&
+                  (t.TransactionItemReceiptDate ?? t.TransactionPurchaseDate).AddDays(t.TransactionReceiptDeadlineDays) < today))
+                == overdue);
         }
-
-        if (dto.Filters.TransactionId.HasValue)
-            query = query.Where(t => t.TransactionId == dto.Filters.TransactionId.Value);
-
-        if (dto.Filters.LoyaltyProgramId.HasValue)
-            query = query.Where(t => t.LoyaltyProgramId == dto.Filters.LoyaltyProgramId.Value);
-
-        if (dto.Filters.TransactionStatus.HasValue)
-            query = query.Where(t => t.TransactionStatus == dto.Filters.TransactionStatus.Value);
-
-        if (dto.Filters.TransactionPurchaseDate.HasValue)
-            query = query.Where(t => t.TransactionPurchaseDate == dto.Filters.TransactionPurchaseDate.Value);
-
-        if (!string.IsNullOrWhiteSpace(dto.Filters.TransactionStore))
-            query = query.Where(t => EF.Functions.ILike(t.TransactionStore, "%" + dto.Filters.TransactionStore + "%"));
 
         return query;
     }
 
     /// <summary>
-    /// Registers a new transaction from the "Criar nova transação" screen.
-    /// Calculates <c>transaction_estimated_points</c> from total value × points-per-real,
-    /// validates that the loyalty program is active, and persists any attached media.
+    /// Registers a new transaction. Estimated points = total value × points-per-real.
     /// </summary>
-    /// <exception cref="KeyNotFoundException">Thrown when the referenced loyalty program is not found or inactive.</exception>
     public async Task<ApiResult<TransactionDetailResponseDto>> CreateAsync(Guid userId, CreateTransactionRequestDto dto, Guid currentUserId)
     {
         User? loggedUser = await _userRepository.GetByIdAsync(currentUserId);
@@ -291,8 +269,8 @@ public class TransactionService : ITransactionService
 
             return new ApiResult<TransactionDetailResponseDto>(
                 InternalResultCode.NOT_ALLOWED_TO_EDIT_USER,
-                    HttpStatusCode.Forbidden,
-                    null);
+                HttpStatusCode.Forbidden,
+                null);
         }
 
         if (!dto.IsValid())
@@ -302,6 +280,23 @@ public class TransactionService : ITransactionService
                 HttpStatusCode.BadRequest,
                 null
             );
+        }
+
+        // Media paths must point to files this user uploaded (never to arbitrary objects/URLs),
+        // otherwise they would be pre-signed and exposed.
+        string ownPrefix = $"/{_storageService.MediaBucket}/{userId}/";
+        if (dto.Medias != null &&
+            (dto.Medias.Count > MediaFileInspector.MaxMediaPerTransaction ||
+             dto.Medias.Any(m => string.IsNullOrWhiteSpace(m.TransactionMediaFileUrl)
+                                 || !m.TransactionMediaFileUrl.StartsWith(ownPrefix, StringComparison.Ordinal)
+                                 || m.TransactionMediaFileUrl.Contains(".."))))
+        {
+            _logger.LogWarning("User {CurrentUserId} sent invalid media paths when creating a transaction.", currentUserId);
+
+            return new ApiResult<TransactionDetailResponseDto>(
+                InternalResultCode.INVALID_INPUT,
+                HttpStatusCode.BadRequest,
+                null);
         }
 
         LoyaltyProgram? program = await _loyaltyProgramRepository.GetByIdAsync(dto.LoyaltyProgramId, VerifyActive: true);
@@ -320,8 +315,6 @@ public class TransactionService : ITransactionService
 
         if (dto.Medias != null && dto.Medias.Any())
         {
-            _logger.LogInformation("Creating {MediaCount} media items for transaction {TransactionId}", dto.Medias.Count, newTransaction.TransactionId);
-
             await _transactionMediaRepository.BatchCreateAsync(newTransaction, dto.Medias, currentUserId.ToString());
         }
 
@@ -344,19 +337,13 @@ public class TransactionService : ITransactionService
         return new ApiResult<TransactionDetailResponseDto>(
             InternalResultCode.NO_ERROR,
             HttpStatusCode.Created,
-            newTransaction.Adapt<TransactionDetailResponseDto>()
+            ToDetailDto(newTransaction)
         );
     }
 
-
     /// <summary>
-    /// Applies partial edits to a pending transaction (pencil icon on the detail screen).
-    /// Recalculates estimated points when value or points-per-real changes.
-    /// Only pending transactions may be edited.
+    /// Applies partial edits to an open (Pending/Late) transaction. Admins may edit any status.
     /// </summary>
-    /// <exception cref="KeyNotFoundException">Thrown when the transaction is not found.</exception>
-    /// <exception cref="UnauthorizedAccessException">Thrown when the transaction does not belong to <paramref name="userId"/>.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the transaction is not in Pending status.</exception>
     public async Task<ApiResult<TransactionDetailResponseDto>> UpdateAsync(Guid userId, Guid transactionId, UpdateTransactionRequestDto dto, Guid currentUserId)
     {
         User? loggedUser = await _userRepository.GetByIdAsync(currentUserId);
@@ -405,10 +392,24 @@ public class TransactionService : ITransactionService
             && transaction.TransactionStatus != TransactionStatus.Late
             && !loggedUser.UserIsAdmin)
         {
-            _logger.LogWarning("User {CurrentUserId} attempted to update transaction {TransactionId} for user {UserId} without permission.", currentUserId, transactionId, userId);
-
             return new ApiResult<TransactionDetailResponseDto>(
                 InternalResultCode.TRANSACTION_NOT_PENDING,
+                HttpStatusCode.BadRequest,
+                null
+            );
+        }
+
+        // Cross-field rules evaluated on the values the transaction will end up with.
+        decimal finalValue = dto.TransactionTotalValue ?? transaction.TransactionTotalValue;
+        decimal finalPointsPerReal = dto.TransactionPointsPerReal ?? transaction.TransactionPointsPerReal;
+        DateOnly finalPurchaseDate = dto.TransactionPurchaseDate ?? transaction.TransactionPurchaseDate;
+        DateOnly? finalReceiptDate = dto.TransactionItemReceiptDate ?? transaction.TransactionItemReceiptDate;
+
+        if (finalValue * finalPointsPerReal > TransactionLimits.MaxAmount
+            || (finalReceiptDate.HasValue && finalReceiptDate.Value < finalPurchaseDate))
+        {
+            return new ApiResult<TransactionDetailResponseDto>(
+                InternalResultCode.INVALID_INPUT,
                 HttpStatusCode.BadRequest,
                 null
             );
@@ -417,8 +418,6 @@ public class TransactionService : ITransactionService
         LoyaltyProgram? newProgram = null;
         if (dto.LoyaltyProgramId.HasValue && dto.LoyaltyProgramId.Value != transaction.LoyaltyProgramId)
         {
-            _logger.LogInformation("User {CurrentUserId} is attempting to change the loyalty program for transaction {TransactionId} from {OldProgramId} to {NewProgramId}.", currentUserId, transactionId, transaction.LoyaltyProgramId, dto.LoyaltyProgramId.Value);
-
             newProgram = await _loyaltyProgramRepository.GetByIdAsync(dto.LoyaltyProgramId.Value, VerifyActive: true);
 
             if (newProgram == null)
@@ -430,8 +429,6 @@ public class TransactionService : ITransactionService
                 );
             }
         }
-
-        _logger.LogInformation("Updating transaction {TransactionId} for user {UserId} by user {CurrentUserId}.", transactionId, userId, currentUserId);
 
         Transaction updatedTransaction = await _transactionRepository.UpdateAsync(transaction, dto, newProgram, currentUserId.ToString());
 
@@ -453,19 +450,13 @@ public class TransactionService : ITransactionService
         return new ApiResult<TransactionDetailResponseDto>(
             InternalResultCode.NO_ERROR,
             HttpStatusCode.OK,
-            updatedTransaction.Adapt<TransactionDetailResponseDto>()
+            ToDetailDto(updatedTransaction)
         );
     }
 
     /// <summary>
-    /// Transitions a transaction's status via the "Atualizar status" action sheet.
-    /// Accepted transitions: Pending → Received, Pending → Disputed.
-    /// Sets <c>transaction_actual_received_points</c> when marking as Received.
-    /// Dispatches a notification to the user on success.
+    /// Transitions an open transaction to Received or Disputed ("Atualizar status").
     /// </summary>
-    /// <exception cref="KeyNotFoundException">Thrown when the transaction is not found.</exception>
-    /// <exception cref="UnauthorizedAccessException">Thrown when the transaction does not belong to <paramref name="userId"/>.</exception>
-    /// <exception cref="InvalidOperationException">Thrown when the requested status transition is not allowed.</exception>
     public async Task<ApiResult<TransactionDetailResponseDto>> UpdateStatusAsync(Guid userId, Guid transactionId, UpdateTransactionStatusRequestDto dto, Guid currentUserId)
     {
         User? loggedUser = await _userRepository.GetByIdAsync(currentUserId);
@@ -490,6 +481,24 @@ public class TransactionService : ITransactionService
             );
         }
 
+        if (dto.TransactionStatus != TransactionStatus.Received && dto.TransactionStatus != TransactionStatus.Disputed)
+        {
+            return new ApiResult<TransactionDetailResponseDto>(
+                InternalResultCode.INVALID_INPUT,
+                HttpStatusCode.Conflict,
+                null
+            );
+        }
+
+        if (dto.TransactionActualReceivedPoints is < 0)
+        {
+            return new ApiResult<TransactionDetailResponseDto>(
+                InternalResultCode.INVALID_INPUT,
+                HttpStatusCode.BadRequest,
+                null
+            );
+        }
+
         Transaction? transaction = await _transactionRepository.GetCompleteByIdAsync(transactionId);
 
         if (transaction == null || transaction.UserId != userId)
@@ -502,30 +511,15 @@ public class TransactionService : ITransactionService
         }
 
         if (transaction.TransactionStatus != TransactionStatus.Pending
-        && transaction.TransactionStatus != TransactionStatus.Late
-        && !loggedUser.UserIsAdmin)
+            && transaction.TransactionStatus != TransactionStatus.Late
+            && !loggedUser.UserIsAdmin)
         {
-            _logger.LogWarning("User {CurrentUserId} attempted to update status of transaction {TransactionId} for user {UserId} without permission.", currentUserId, transactionId, userId);
-
             return new ApiResult<TransactionDetailResponseDto>(
                 InternalResultCode.TRANSACTION_NOT_PENDING,
                 HttpStatusCode.BadRequest,
                 null
             );
         }
-
-        if (dto.TransactionStatus != TransactionStatus.Received && dto.TransactionStatus != TransactionStatus.Disputed)
-        {
-            _logger.LogWarning("User {CurrentUserId} attempted an unsupported status transition to {NewStatus} for transaction {TransactionId}.", currentUserId, dto.TransactionStatus, transactionId);
-
-            return new ApiResult<TransactionDetailResponseDto>(
-                InternalResultCode.INVALID_INPUT,
-                HttpStatusCode.Conflict,
-                null
-            );
-        }
-
-        _logger.LogInformation("Updating status of transaction {TransactionId} for user {UserId} to {NewStatus} by user {CurrentUserId}.", transactionId, userId, dto.TransactionStatus, currentUserId);
 
         transaction = await _transactionRepository.UpdateStatusAsync(transaction, dto.TransactionStatus, dto.TransactionActualReceivedPoints, dto.TransactionStatusEffectiveDate, currentUserId.ToString());
 
@@ -538,21 +532,18 @@ public class TransactionService : ITransactionService
                 null
             );
 
-        _logger.LogInformation("Successfully updated status of transaction {TransactionId} for user {UserId} to {NewStatus}.", transactionId, userId, dto.TransactionStatus);
+        _logger.LogInformation("Updated status of transaction {TransactionId} for user {UserId} to {NewStatus}.", transactionId, userId, dto.TransactionStatus);
 
         return new ApiResult<TransactionDetailResponseDto>(
             InternalResultCode.NO_ERROR,
             HttpStatusCode.OK,
-            transaction.Adapt<TransactionDetailResponseDto>()
+            ToDetailDto(transaction)
         );
     }
 
     /// <summary>
-    /// Deletes a transaction (trash-can icon on the detail screen).
-    /// Only the owning user may delete their own transactions.
+    /// Soft-deletes a transaction (and its media rows).
     /// </summary>
-    /// <exception cref="KeyNotFoundException">Thrown when the transaction is not found.</exception>
-    /// <exception cref="UnauthorizedAccessException">Thrown when the transaction does not belong to <paramref name="userId"/>.</exception>
     public async Task<ApiResult<TransactionDetailResponseDto>> DeleteAsync(Guid userId, Guid transactionId, Guid currentUserId)
     {
         User? loggedUser = await _userRepository.GetByIdAsync(currentUserId);
@@ -599,196 +590,235 @@ public class TransactionService : ITransactionService
                 null
             );
 
-        _logger.LogInformation("Successfully deleted transaction {TransactionId} for user {UserId} by user {CurrentUserId}.", transactionId, userId, currentUserId);
+        _logger.LogInformation("Deleted transaction {TransactionId} for user {UserId} by user {CurrentUserId}.", transactionId, userId, currentUserId);
 
         return new ApiResult<TransactionDetailResponseDto>(
             InternalResultCode.NO_ERROR,
             HttpStatusCode.OK,
-            transaction.Adapt<TransactionDetailResponseDto>()
+            ToDetailDto(transaction)
         );
     }
 
     // ── Media ─────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Adds a new media entry to an existing transaction.
-    /// Validates ownership before persisting.
+    /// Validates ownership and the file content, uploads it to storage and adds it to the transaction.
     /// </summary>
-    /// <exception cref="KeyNotFoundException">Thrown when the transaction is not found.</exception>
-    /// <exception cref="UnauthorizedAccessException">Thrown when the transaction does not belong to <paramref name="userId"/>.</exception>
-    public async Task<ApiResult<TransactionMediaDto>> AddMediaAsync(Guid userId, Guid transactionId, UpsertTransactionMediaRequestDto dto, Guid currentUserId)
+    public async Task<ApiResult<TransactionMediaDto>> AddMediaAsync(Guid userId, Guid transactionId, IFormFile file, Guid currentUserId)
     {
-        User? loggedUser = await _userRepository.GetByIdAsync(currentUserId);
+        (ApiResult<TransactionMediaDto>? error, Transaction? transaction) = await GetOwnedTransactionAsync<TransactionMediaDto>(userId, transactionId, currentUserId);
+        if (error != null) return error;
 
-        if (loggedUser == null)
+        int currentCount = await _transactionMediaRepository.GetByTransactionIdAsync(transactionId).CountAsync();
+        if (currentCount >= MediaFileInspector.MaxMediaPerTransaction)
         {
-            return new ApiResult<TransactionMediaDto>(
-                InternalResultCode.UNLOGGED,
-                HttpStatusCode.Unauthorized,
-                null);
+            return new ApiResult<TransactionMediaDto>(InternalResultCode.INVALID_INPUT, HttpStatusCode.BadRequest, null);
         }
 
-        if (userId != currentUserId)
-            return new ApiResult<TransactionMediaDto>(
-                InternalResultCode.NOT_ALLOWED_TO_EDIT_USER,
-                HttpStatusCode.Forbidden,
-                null
-            );
+        TransactionMediaFileType? fileType = await MediaFileInspector.DetectTypeAsync(file);
+        if (fileType == null)
+        {
+            return new ApiResult<TransactionMediaDto>(InternalResultCode.INVALID_TYPE, HttpStatusCode.BadRequest, null);
+        }
 
-        Transaction? transaction = await _transactionRepository.GetByIdAsync(transactionId, verifyDeleted: true);
+        string fileUrl = await _storageService.UploadMediaAsync(file, fileType.Value, userId, transactionId);
 
-        if (transaction == null || transaction.UserId != userId)
-            return new ApiResult<TransactionMediaDto>(
-                InternalResultCode.ENTITY_NOT_FOUND,
-                HttpStatusCode.NotFound,
-                null
-            );
+        TransactionMedia newMedia = await _transactionMediaRepository.CreateAsync(transaction!, new UpsertTransactionMediaRequestDto
+        {
+            TransactionMediaFileUrl = fileUrl,
+            TransactionMediaFileType = fileType.Value,
+            TransactionMediaDisplayOrder = (short)currentCount
+        }, currentUserId.ToString());
 
-        TransactionMedia newMedia = await _transactionMediaRepository.CreateAsync(transaction, dto, currentUserId.ToString());
-
-        bool saved = await _unitOfWork.CommitAsync();
+        bool saved;
+        try
+        {
+            saved = await _unitOfWork.CommitAsync();
+        }
+        catch
+        {
+            await TryDeleteFilesAsync([fileUrl]);
+            throw;
+        }
 
         if (!saved)
-            return new ApiResult<TransactionMediaDto>(
-                InternalResultCode.DATABASE_CONNECTION,
-                HttpStatusCode.InternalServerError,
-                null
-            );
+        {
+            await TryDeleteFilesAsync([fileUrl]);
+            return new ApiResult<TransactionMediaDto>(InternalResultCode.DATABASE_CONNECTION, HttpStatusCode.InternalServerError, null);
+        }
 
-        _logger.LogInformation("Successfully added media {MediaId} to transaction {TransactionId} for user {UserId} by user {CurrentUserId}.", newMedia.TransactionMediaId, transactionId, userId, currentUserId);
+        _logger.LogInformation("Added media {MediaId} to transaction {TransactionId}.", newMedia.TransactionMediaId, transactionId);
 
         TransactionMediaDto resultDto = newMedia.Adapt<TransactionMediaDto>();
+        SignMediaUrls([resultDto]);
 
-        SignMediaUrls(new List<TransactionMediaDto> { resultDto });
-
-        return new ApiResult<TransactionMediaDto>(
-            InternalResultCode.NO_ERROR,
-            HttpStatusCode.Created,
-            resultDto
-        );
+        return new ApiResult<TransactionMediaDto>(InternalResultCode.NO_ERROR, HttpStatusCode.Created, resultDto);
     }
 
     /// <summary>
-    /// Replaces all media entries for a transaction atomically (Salvar on Mídias screen).
+    /// Synchronizes the transaction media ("Salvar" on the Mídias screen): keeps the media listed in
+    /// <paramref name="keepMediaIds"/> (in that order), removes the others and appends <paramref name="newFiles"/>.
+    /// Files of removed media are deleted from storage after the database commit.
     /// </summary>
-    /// <exception cref="KeyNotFoundException">Thrown when the transaction is not found.</exception>
-    /// <exception cref="UnauthorizedAccessException">Thrown when the transaction does not belong to <paramref name="userId"/>.</exception>
-    public async Task<ApiResult<IEnumerable<TransactionMediaDto>>> BulkReplaceMediaAsync(Guid userId, Guid transactionId, IEnumerable<UpsertTransactionMediaRequestDto> dtos, Guid currentUserId)
+    public async Task<ApiResult<IEnumerable<TransactionMediaDto>>> ReplaceMediaAsync(Guid userId, Guid transactionId, IReadOnlyList<Guid> keepMediaIds, IReadOnlyList<IFormFile> newFiles, Guid currentUserId)
     {
-        User? loggedUser = await _userRepository.GetByIdAsync(currentUserId);
+        (ApiResult<IEnumerable<TransactionMediaDto>>? error, Transaction? transaction) = await GetOwnedTransactionAsync<IEnumerable<TransactionMediaDto>>(userId, transactionId, currentUserId);
+        if (error != null) return error;
 
-        if (loggedUser == null)
-            return new ApiResult<IEnumerable<TransactionMediaDto>>(
-                InternalResultCode.UNLOGGED,
-                HttpStatusCode.Unauthorized,
-                null
-            );
+        List<Guid> existingIds = await _transactionMediaRepository.GetByTransactionIdAsync(transactionId)
+            .Select(m => m.TransactionMediaId)
+            .ToListAsync();
 
-        if (userId != currentUserId)
-            return new ApiResult<IEnumerable<TransactionMediaDto>>(
-                InternalResultCode.NOT_ALLOWED_TO_EDIT_USER,
-                HttpStatusCode.Forbidden,
-                null
-            );
+        List<Guid> keptIds = keepMediaIds.Distinct().Where(existingIds.Contains).ToList();
 
-        Transaction? transaction = await _transactionRepository.GetByIdAsync(transactionId);
+        if (keptIds.Count + newFiles.Count > MediaFileInspector.MaxMediaPerTransaction)
+        {
+            return new ApiResult<IEnumerable<TransactionMediaDto>>(InternalResultCode.INVALID_INPUT, HttpStatusCode.BadRequest, null);
+        }
 
-        if (transaction == null || transaction.UserId != userId)
-            return new ApiResult<IEnumerable<TransactionMediaDto>>(
-                InternalResultCode.ENTITY_NOT_FOUND,
-                HttpStatusCode.NotFound,
-                null
-            );
+        // Validate every file before uploading anything.
+        List<(IFormFile File, TransactionMediaFileType Type)> validated = new();
+        foreach (IFormFile file in newFiles)
+        {
+            TransactionMediaFileType? fileType = await MediaFileInspector.DetectTypeAsync(file);
+            if (fileType == null)
+            {
+                return new ApiResult<IEnumerable<TransactionMediaDto>>(InternalResultCode.INVALID_TYPE, HttpStatusCode.BadRequest, null);
+            }
+            validated.Add((file, fileType.Value));
+        }
 
-        await _transactionMediaRepository.BulkReplaceAsync(transaction, dtos, currentUserId.ToString());
-        bool saved = await _unitOfWork.CommitAsync();
+        List<string> uploadedUrls = new();
+        List<UpsertTransactionMediaRequestDto> newMedias = new();
+        List<TransactionMedia> removedMedias;
+        bool saved;
+
+        try
+        {
+            foreach ((IFormFile file, TransactionMediaFileType type) in validated)
+            {
+                string fileUrl = await _storageService.UploadMediaAsync(file, type, userId, transactionId);
+                uploadedUrls.Add(fileUrl);
+                newMedias.Add(new UpsertTransactionMediaRequestDto
+                {
+                    TransactionMediaFileUrl = fileUrl,
+                    TransactionMediaFileType = type
+                });
+            }
+
+            removedMedias = await _transactionMediaRepository.ReplaceAsync(transaction!, keptIds, newMedias, currentUserId.ToString());
+            bool committed = await _unitOfWork.CommitAsync();
+
+            // A save with nothing added/removed (only re-ordering, or no change at all) may affect 0 rows.
+            saved = committed || (newMedias.Count == 0 && removedMedias.Count == 0);
+        }
+        catch
+        {
+            await TryDeleteFilesAsync(uploadedUrls);
+            throw;
+        }
 
         if (!saved)
-            return new ApiResult<IEnumerable<TransactionMediaDto>>(
-                InternalResultCode.DATABASE_CONNECTION,
-                HttpStatusCode.InternalServerError,
-                null
-            );
+        {
+            await TryDeleteFilesAsync(uploadedUrls);
+            return new ApiResult<IEnumerable<TransactionMediaDto>>(InternalResultCode.DATABASE_CONNECTION, HttpStatusCode.InternalServerError, null);
+        }
 
-        IEnumerable<TransactionMedia> savedMedias = await _transactionMediaRepository.GetByTransactionIdAsync(transactionId).ToListAsync();
-        IEnumerable<TransactionMediaDto> mediaDtos = savedMedias.Adapt<IEnumerable<TransactionMediaDto>>().ToList();
+        await TryDeleteFilesAsync(removedMedias.Select(m => m.TransactionMediaFileUrl));
 
+        List<TransactionMedia> savedMedias = await _transactionMediaRepository.GetByTransactionIdAsync(transactionId).ToListAsync();
+        List<TransactionMediaDto> mediaDtos = savedMedias.Adapt<List<TransactionMediaDto>>();
         SignMediaUrls(mediaDtos);
 
-        _logger.LogInformation("Successfully replaced media for transaction {TransactionId} for user {UserId} by user {CurrentUserId}.", transactionId, userId, currentUserId);
+        _logger.LogInformation("Synchronized media for transaction {TransactionId}: kept {Kept}, added {Added}, removed {Removed}.",
+            transactionId, keptIds.Count, newMedias.Count, removedMedias.Count);
 
-        return new ApiResult<IEnumerable<TransactionMediaDto>>(
-            InternalResultCode.NO_ERROR,
-            HttpStatusCode.OK,
-            mediaDtos
-        );
+        return new ApiResult<IEnumerable<TransactionMediaDto>>(InternalResultCode.NO_ERROR, HttpStatusCode.OK, mediaDtos);
     }
 
     /// <summary>
-    /// Removes a single media entry from a transaction.
+    /// Removes a single media entry and its file in storage.
     /// </summary>
-    /// <exception cref="KeyNotFoundException">Thrown when the media entry or transaction is not found.</exception>
-    /// <exception cref="UnauthorizedAccessException">Thrown when the transaction does not belong to <paramref name="userId"/>.</exception>
     public async Task<ApiResult<TransactionMediaDto>> DeleteMediaAsync(Guid userId, Guid transactionId, Guid transactionMediaId, Guid currentUserId)
     {
-        User? loggedUser = await _userRepository.GetByIdAsync(currentUserId);
-
-        if (loggedUser == null)
-            return new ApiResult<TransactionMediaDto>(
-                InternalResultCode.UNLOGGED,
-                HttpStatusCode.Unauthorized,
-                null
-            );
-
-        if (userId != currentUserId)
-            return new ApiResult<TransactionMediaDto>(
-                InternalResultCode.NOT_ALLOWED_TO_EDIT_USER,
-                HttpStatusCode.Forbidden,
-                null
-            );
-
-        Transaction? transaction = await _transactionRepository.GetByIdAsync(transactionId);
-
-        if (transaction == null || transaction.UserId != userId)
-            return new ApiResult<TransactionMediaDto>(
-                InternalResultCode.ENTITY_NOT_FOUND,
-                HttpStatusCode.NotFound,
-                null
-            );
+        (ApiResult<TransactionMediaDto>? error, _) = await GetOwnedTransactionAsync<TransactionMediaDto>(userId, transactionId, currentUserId);
+        if (error != null) return error;
 
         TransactionMedia? media = await _transactionMediaRepository.GetByIdAsync(transactionMediaId);
 
         if (media == null || media.TransactionId != transactionId)
-            return new ApiResult<TransactionMediaDto>(
-                InternalResultCode.ENTITY_NOT_FOUND,
-                HttpStatusCode.NotFound,
-                null
-            );
+            return new ApiResult<TransactionMediaDto>(InternalResultCode.ENTITY_NOT_FOUND, HttpStatusCode.NotFound, null);
 
         await _transactionMediaRepository.DeleteAsync(media, currentUserId.ToString());
 
         bool saved = await _unitOfWork.CommitAsync();
 
         if (!saved)
-            return new ApiResult<TransactionMediaDto>(
-                InternalResultCode.DATABASE_CONNECTION,
-                HttpStatusCode.InternalServerError,
-                null
-            );
+            return new ApiResult<TransactionMediaDto>(InternalResultCode.DATABASE_CONNECTION, HttpStatusCode.InternalServerError, null);
 
-        _logger.LogInformation("Successfully deleted media {MediaId} from transaction {TransactionId} for user {UserId} by user {CurrentUserId}.", transactionMediaId, transactionId, userId, currentUserId);
+        await TryDeleteFilesAsync([media.TransactionMediaFileUrl]);
 
-        return new ApiResult<TransactionMediaDto>(
-            InternalResultCode.NO_ERROR,
-            HttpStatusCode.OK,
-            null
-        );
+        _logger.LogInformation("Deleted media {MediaId} from transaction {TransactionId}.", transactionMediaId, transactionId);
+
+        TransactionMediaDto deletedDto = media.Adapt<TransactionMediaDto>();
+        deletedDto.TransactionMediaFileUrl = null; // the file no longer exists
+
+        return new ApiResult<TransactionMediaDto>(InternalResultCode.NO_ERROR, HttpStatusCode.OK, deletedDto);
+    }
+
+    // ── Helpers ───────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Loads the caller and the transaction and checks that the caller may change its media
+    /// (owner or admin). Runs before any file reaches storage.
+    /// </summary>
+    private async Task<(ApiResult<T>? Error, Transaction? Transaction)> GetOwnedTransactionAsync<T>(Guid userId, Guid transactionId, Guid currentUserId)
+    {
+        User? loggedUser = await _userRepository.GetByIdAsync(currentUserId);
+
+        if (loggedUser == null)
+            return (new ApiResult<T>(InternalResultCode.UNLOGGED, HttpStatusCode.Unauthorized, default), null);
+
+        if (userId != currentUserId && !loggedUser.UserIsAdmin)
+            return (new ApiResult<T>(InternalResultCode.NOT_ALLOWED_TO_EDIT_USER, HttpStatusCode.Forbidden, default), null);
+
+        Transaction? transaction = await _transactionRepository.GetByIdAsync(transactionId);
+
+        if (transaction == null || transaction.UserId != userId)
+            return (new ApiResult<T>(InternalResultCode.ENTITY_NOT_FOUND, HttpStatusCode.NotFound, default), null);
+
+        return (null, transaction);
+    }
+
+    private TransactionDetailResponseDto ToDetailDto(Transaction transaction)
+    {
+        TransactionDetailResponseDto dto = transaction.Adapt<TransactionDetailResponseDto>();
+
+        if (dto.Medias != null)
+            SignMediaUrls(dto.Medias);
+
+        return dto;
+    }
+
+    private async Task TryDeleteFilesAsync(IEnumerable<string> fileUrls)
+    {
+        foreach (string fileUrl in fileUrls)
+        {
+            try
+            {
+                await _storageService.DeleteFileAsync(fileUrl);
+            }
+            catch (Exception ex)
+            {
+                // Best effort: an orphaned file must not fail a request whose data is already consistent.
+                _logger.LogWarning(ex, "Failed to delete file {FileUrl} from storage.", fileUrl);
+            }
+        }
     }
 
     private void SignMediaUrls(IEnumerable<TransactionMediaDto> mediaDtos)
     {
-        string bucket = _configuration["Storage:BucketMedia"] ?? throw new ArgumentNullException("Storage:BucketMedia is not configured.");
-
+        string bucket = _storageService.MediaBucket;
         string bucketPrefix = $"/{bucket}/";
 
         foreach (TransactionMediaDto media in mediaDtos)

@@ -18,15 +18,12 @@ namespace Pontuei.Api.Controllers;
 public class TransactionController : PontueiControllerBase
 {
     private readonly ITransactionService _transactionService;
-    private readonly IStorageService _storageService;
 
     public TransactionController(
         ITransactionService transactionService,
-        IStorageService storageService,
         ILogger<TransactionController> logger) : base(logger)
     {
         _transactionService = transactionService;
-        _storageService = storageService;
     }
 
     // ── Dashboard ─────────────────────────────────────────────────────────
@@ -276,15 +273,14 @@ public class TransactionController : PontueiControllerBase
     // ── Media ─────────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Uploads a file to storage and adds a new media entry to an existing transaction.
+    /// Uploads a file (image or PDF, max 10 MB) and adds it to an existing transaction.
     /// </summary>
     /// <remarks>
-    /// The controller uploads the physical file to the storage bucket (MinIO/S3) first,
-    /// then passes the resulting URL to the transaction service for persistence.
-    /// Ownership is validated before any write occurs.
+    /// Ownership is validated before the file reaches storage. The type is detected from the file
+    /// content: images are converted to WebP; anything other than an image or a PDF is rejected.
     /// </remarks>
     /// <response code="201">Media added successfully. Returns the new media entry.</response>
-    /// <response code="400">Bad arguments passed or no file provided.</response>
+    /// <response code="400">No file, unsupported type, file too large or media limit reached.</response>
     /// <response code="401">Requires session authentication.</response>
     /// <response code="403">Transaction does not belong to the requesting user.</response>
     /// <response code="404">Transaction not found.</response>
@@ -295,6 +291,8 @@ public class TransactionController : PontueiControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound, Type = typeof(ErrorApiResult))]
     [HttpPost("transactions/{transactionId:guid}/media")]
     [Consumes("multipart/form-data")]
+    [RequestSizeLimit(MediaFileInspector.MaxFileSizeBytes + 1024 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MediaFileInspector.MaxFileSizeBytes + 1024 * 1024)]
     public async Task<ActionResult<TransactionMediaDto>> AddMedia(
         [FromRoute] Guid userId,
         [FromRoute] Guid transactionId,
@@ -317,17 +315,7 @@ public class TransactionController : PontueiControllerBase
                 ));
             }
 
-            // 1. Upload the physical file to the storage bucket and obtain the public URL
-            string fileUrl = await _storageService.UploadFileAsync(request.File, userId, transactionId);
-
-            // 2. Build the DTO with the resulting URL and persist via the transaction service
-            UpsertTransactionMediaRequestDto mediaDto = new UpsertTransactionMediaRequestDto
-            {
-                TransactionMediaFileUrl = fileUrl,
-                TransactionMediaFileType = request.File.FileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? TransactionMediaFileType.Pdf : TransactionMediaFileType.Image
-            };
-
-            ApiResult<TransactionMediaDto> apiResult = await _transactionService.AddMediaAsync(userId, transactionId, mediaDto, currentUserId.Value);
+            ApiResult<TransactionMediaDto> apiResult = await _transactionService.AddMediaAsync(userId, transactionId, request.File, currentUserId.Value);
             return ToActionResult(apiResult);
         }
         catch (Exception ex)
@@ -337,14 +325,15 @@ public class TransactionController : PontueiControllerBase
     }
 
     /// <summary>
-    /// Replaces all media entries for a transaction atomically.
+    /// Synchronizes the media of a transaction in one operation ("Salvar" on the Mídias screen).
     /// </summary>
     /// <remarks>
-    /// Uploads all provided files to the storage bucket, then replaces the full media list
-    /// in a single database operation — equivalent to tapping "Salvar" on the Mídias screen.
+    /// Send the ids of the existing media to keep (in display order) as repeated <c>keepMediaIds</c>
+    /// form fields, plus the new files as repeated <c>files</c> fields. Existing media not listed in
+    /// <c>keepMediaIds</c> are removed (including their files in storage). Max 6 media per transaction.
     /// </remarks>
-    /// <response code="200">Media replaced successfully. Returns the new media list.</response>
-    /// <response code="400">Bad arguments passed.</response>
+    /// <response code="200">Media synchronized. Returns the resulting media list.</response>
+    /// <response code="400">Unsupported file type, file too large or media limit exceeded.</response>
     /// <response code="401">Requires session authentication.</response>
     /// <response code="403">Transaction does not belong to the requesting user.</response>
     /// <response code="404">Transaction not found.</response>
@@ -355,46 +344,39 @@ public class TransactionController : PontueiControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound, Type = typeof(ErrorApiResult))]
     [HttpPut("transactions/{transactionId:guid}/media")]
     [Consumes("multipart/form-data")]
-    public async Task<ActionResult<IEnumerable<TransactionMediaDto>>> BulkReplaceMedia(
+    [RequestSizeLimit(MediaFileInspector.MaxRequestBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MediaFileInspector.MaxRequestBytes)]
+    public async Task<ActionResult<IEnumerable<TransactionMediaDto>>> ReplaceMedia(
         [FromRoute] Guid userId,
         [FromRoute] Guid transactionId,
-        [FromForm] IFormFileCollection files)
+        [FromForm] List<IFormFile>? files,
+        [FromForm] List<Guid>? keepMediaIds)
     {
         Guid? currentUserId = CurrentUserId();
         if (currentUserId is null) return Unauthorized();
 
-        _logger.LogInformation("BulkReplaceMedia called for transaction {TransactionId} by user {UserId}", transactionId, userId);
+        _logger.LogInformation("ReplaceMedia called for transaction {TransactionId} by user {UserId}", transactionId, userId);
 
         try
         {
-            // Upload every file to the bucket and collect the resulting public URLs
-            List<UpsertTransactionMediaRequestDto> mediaDtos = new List<UpsertTransactionMediaRequestDto>();
-            foreach (IFormFile file in files)
-            {
-                string fileUrl = await _storageService.UploadFileAsync(file, userId, transactionId);
-                mediaDtos.Add(new UpsertTransactionMediaRequestDto
-                {
-                    TransactionMediaFileUrl = fileUrl,
-                    TransactionMediaFileType = file.FileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? TransactionMediaFileType.Pdf : TransactionMediaFileType.Image
-                });
-            }
+            ApiResult<IEnumerable<TransactionMediaDto>> apiResult = await _transactionService.ReplaceMediaAsync(
+                userId,
+                transactionId,
+                keepMediaIds ?? new List<Guid>(),
+                files ?? new List<IFormFile>(),
+                currentUserId.Value);
 
-            ApiResult<IEnumerable<TransactionMediaDto>> apiResult = await _transactionService.BulkReplaceMediaAsync(userId, transactionId, mediaDtos, currentUserId.Value);
             return ToActionResult(apiResult);
         }
         catch (Exception ex)
         {
-            return HandleException(ex, nameof(BulkReplaceMedia));
+            return HandleException(ex, nameof(ReplaceMedia));
         }
     }
 
     /// <summary>
-    /// Removes a single media entry from a transaction and deletes the physical file from storage.
+    /// Removes a single media entry from a transaction and deletes the file from storage.
     /// </summary>
-    /// <remarks>
-    /// The controller orchestrates both operations: the database record is removed first,
-    /// then the physical file is deleted from the storage bucket to avoid orphaned objects.
-    /// </remarks>
     /// <response code="200">Media deleted successfully. Returns the deleted media entry.</response>
     /// <response code="401">Requires session authentication.</response>
     /// <response code="403">Transaction does not belong to the requesting user.</response>
@@ -416,14 +398,7 @@ public class TransactionController : PontueiControllerBase
 
         try
         {
-            // 1. Remove the database record and retrieve the deleted entry (which holds the file URL)
             ApiResult<TransactionMediaDto> apiResult = await _transactionService.DeleteMediaAsync(userId, transactionId, mediaId, currentUserId.Value);
-
-            if (apiResult.HttpCode == System.Net.HttpStatusCode.OK && apiResult.Data?.TransactionMediaFileUrl != null)
-            {
-                await _storageService.DeleteFileAsync(apiResult.Data.TransactionMediaFileUrl);
-            }
-
             return ToActionResult(apiResult);
         }
         catch (Exception ex)

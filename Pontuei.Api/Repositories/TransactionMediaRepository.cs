@@ -1,4 +1,3 @@
-
 using Microsoft.EntityFrameworkCore;
 
 using Pontuei.Api.Data;
@@ -17,25 +16,29 @@ public class TransactionMediaRepository : BaseRepository, ITransactionMediaRepos
     }
 
     /// <summary>
-    /// Returns the media entry with the given <paramref name="transactionMediaId"/>,
+    /// Returns the non-deleted media entry with the given <paramref name="transactionMediaId"/>,
     /// or <c>null</c> when not found.
     /// </summary>
     public async Task<TransactionMedia?> GetByIdAsync(Guid transactionMediaId)
     {
-        return await _dbContext.TransactionMedias.FirstOrDefaultAsync(tm => tm.TransactionMediaId == transactionMediaId);
+        return await _dbContext.TransactionMedias
+            .FirstOrDefaultAsync(tm => tm.TransactionMediaId == transactionMediaId && !tm.IsDeleted);
     }
 
     /// <summary>
-    /// Returns all media entries for the given transaction, ordered by
+    /// Returns all non-deleted media entries for the given transaction, ordered by
     /// <c>transaction_media_display_order</c> ascending.
     /// </summary>
     public IQueryable<TransactionMedia> GetByTransactionIdAsync(Guid transactionId)
     {
-        return _dbContext.TransactionMedias.Where(tm => tm.TransactionId == transactionId).OrderBy(tm => tm.CreationTime);
+        return _dbContext.TransactionMedias
+            .Where(tm => tm.TransactionId == transactionId && !tm.IsDeleted)
+            .OrderBy(tm => tm.TransactionMediaDisplayOrder)
+            .ThenBy(tm => tm.CreationTime);
     }
 
     /// <summary>
-    /// Persists a new media entry and returns the saved entity.
+    /// Persists a new media entry and returns the tracked entity.
     /// </summary>
     public Task<TransactionMedia> CreateAsync(Transaction transaction, UpsertTransactionMediaRequestDto media, string createdBy)
     {
@@ -72,55 +75,69 @@ public class TransactionMediaRepository : BaseRepository, ITransactionMediaRepos
     }
 
     /// <summary>
-    /// Replaces all media entries for a transaction atomically.
-    /// Deletes existing rows not present in <paramref name="medias"/> and inserts the new ones.
-    /// Used by the "Salvar" action on the Mídias edit screen.
+    /// Synchronizes the media list of a transaction (the "Salvar" action on the Mídias screen):
+    /// <list type="bullet">
+    /// <item>existing media whose id is in <paramref name="keepMediaIds"/> are kept, re-ordered in that order;</item>
+    /// <item>every other existing media is removed;</item>
+    /// <item><paramref name="newMedias"/> (already uploaded) are appended after the kept ones.</item>
+    /// </list>
+    /// Returns the removed entries so the caller can delete the physical files after committing.
     /// </summary>
-    public async Task BulkReplaceAsync(Transaction transaction, IEnumerable<UpsertTransactionMediaRequestDto> medias, string updatedBy)
+    public async Task<List<TransactionMedia>> ReplaceAsync(
+        Transaction transaction,
+        IReadOnlyList<Guid> keepMediaIds,
+        IEnumerable<UpsertTransactionMediaRequestDto> newMedias,
+        string updatedBy)
     {
         List<TransactionMedia> existingMedias = await _dbContext.TransactionMedias
-            .Where(tm => tm.TransactionId == transaction.TransactionId).ToListAsync();
+            .Where(tm => tm.TransactionId == transaction.TransactionId && !tm.IsDeleted)
+            .ToListAsync();
 
         List<TransactionMedia> mediasToDelete = existingMedias
-            .Where(existing => !medias.Any(newMedia => newMedia.TransactionMediaFileUrl == existing.TransactionMediaFileUrl))
+            .Where(existing => !keepMediaIds.Contains(existing.TransactionMediaId))
             .ToList();
 
-        List<TransactionMedia> mediasToAdd = medias
-            .Where(newMedia => !existingMedias.Any(existing => existing.TransactionMediaFileUrl == newMedia.TransactionMediaFileUrl))
-            .Select(newMedia => new TransactionMedia
+        short order = 0;
+
+        foreach (Guid keepId in keepMediaIds.Distinct())
+        {
+            TransactionMedia? kept = existingMedias.FirstOrDefault(m => m.TransactionMediaId == keepId);
+            if (kept == null) continue;
+
+            if (kept.TransactionMediaDisplayOrder != order)
+            {
+                kept.TransactionMediaDisplayOrder = order;
+                kept.UpdateTime = DateTime.UtcNow;
+                kept.UpdateUser = updatedBy;
+            }
+
+            order++;
+        }
+
+        foreach (UpsertTransactionMediaRequestDto newMedia in newMedias)
+        {
+            _dbContext.TransactionMedias.Add(new TransactionMedia
             {
                 TransactionId = transaction.TransactionId,
                 TransactionMediaFileType = newMedia.TransactionMediaFileType,
                 TransactionMediaFileUrl = newMedia.TransactionMediaFileUrl,
-                TransactionMediaDisplayOrder = newMedia.TransactionMediaDisplayOrder,
+                TransactionMediaDisplayOrder = order++,
                 CreationTime = DateTime.UtcNow,
                 CreationUser = updatedBy
-            }).ToList();
+            });
+        }
 
         _dbContext.TransactionMedias.RemoveRange(mediasToDelete);
-        _dbContext.TransactionMedias.AddRange(mediasToAdd);
+
+        return mediasToDelete;
     }
 
     /// <summary>
-    /// Deletes a single media entry by ID.
-    /// Returns <c>false</c> when no matching row is found.
+    /// Deletes a single media entry.
     /// </summary>
     public Task DeleteAsync(TransactionMedia media, string deletedBy)
     {
         _dbContext.TransactionMedias.Remove(media);
-        return Task.CompletedTask;
-    }
-
-    /// <summary>
-    /// Deletes all media entries for the given transaction.
-    /// Returns the number of rows deleted.
-    /// </summary>
-    public Task DeleteAllByTransactionAsync(Transaction transaction)
-    {
-        if (transaction.TransactionMedias.Any())
-        {
-            _dbContext.TransactionMedias.RemoveRange(transaction.TransactionMedias);
-        }
         return Task.CompletedTask;
     }
 }
