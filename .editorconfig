@@ -1,0 +1,6 @@
+root = true
+
+# The repository uses LF everywhere (see .gitattributes): shell scripts and SQL run in Linux containers.
+[*]
+end_of_line = lf
+charset = utf-8
