@@ -58,30 +58,30 @@ public class EmailService : IEmailService
                     {code}
                 </span>
             </div>
-            <p style='color: #7a7a7a; font-size: 14px;'>Este código é válido por 30 minutos. Se você não solicitou a troca, ignore este e-mail por segurança.</p>";
+            <p style='color: #7a7a7a; font-size: 14px;'>Este código é válido por 15 minutos. Se você não solicitou a troca, ignore este e-mail por segurança.</p>";
 
         await SendEmailAsync(toEmail, subject, content);
     }
 
     public async Task SendEmailChangeNotificationAsync(string toEmail, string completeName, string newEmail)
     {
-        string subject = "Alerta de Segurança: Seu e-mail foi alterado";
+        string subject = "Alerta de Segurança: pedido de alteração de e-mail";
         completeName = WebUtility.HtmlEncode(completeName);
         newEmail = WebUtility.HtmlEncode(newEmail);
 
         string content = $@"
             <h2 style='color: #1a1a1a; margin-top: 0;'>Olá, {completeName}.</h2>
             <p style='color: #4a4a4a; font-size: 16px; line-height: 1.5;'>
-                Estamos passando para avisar que o e-mail de acesso da sua conta no <strong>.Ei</strong> foi alterado com sucesso para:
+                Recebemos um pedido para alterar o e-mail de acesso da sua conta no <strong>.Ei</strong> para:
             </p>
             <p style='text-align: center; font-size: 18px; font-weight: bold; color: #1a1a1a; margin: 20px 0;'>
                 {newEmail}
             </p>
             <p style='color: #4a4a4a; font-size: 16px; line-height: 1.5;'>
-                A partir de agora, use este novo e-mail para fazer login no app.
+                A alteração só será concluída depois que o código enviado para o novo endereço for confirmado no app.
             </p>
             <div style='background-color: #fff3cd; border-left: 4px solid #ffecb5; padding: 15px; margin-top: 25px; border-radius: 4px;'>
-                <p style='color: #856404; font-size: 14px; margin: 0;'><strong>Aviso:</strong> Se você não reconhece essa alteração, mude sua senha imediatamente.</p>
+                <p style='color: #856404; font-size: 14px; margin: 0;'><strong>Aviso:</strong> Se você não reconhece esse pedido, mude sua senha imediatamente.</p>
             </div>";
 
         await SendEmailAsync(toEmail, subject, content);
@@ -105,7 +105,7 @@ public class EmailService : IEmailService
                     {code}
                 </span>
             </div>
-            <p style='color: #7a7a7a; font-size: 14px;'>Se você não solicitou essa mudança em uma conta .Ei, ignore esta mensagem.</p>";
+            <p style='color: #7a7a7a; font-size: 14px;'>Este código é válido por 15 minutos. Se você não solicitou essa mudança em uma conta .Ei, ignore esta mensagem.</p>";
 
         await SendEmailAsync(toEmail, subject, content);
     }
@@ -137,11 +137,11 @@ public class EmailService : IEmailService
 
             await smtp.SendMailAsync(mail);
 
-            _logger.LogInformation("Email '{Subject}' successfully sent to {ToEmail}", subject, toEmail);
+            _logger.LogInformation("Email '{Subject}' successfully sent.", subject);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to send email '{Subject}' to {ToEmail}", subject, toEmail);
+            _logger.LogError(ex, "Failed to send email '{Subject}'.", subject);
             throw;
         }
     }
