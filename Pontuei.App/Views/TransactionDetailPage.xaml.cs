@@ -818,7 +818,7 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
 
             if (hasMediaChanges)
             {
-                // Monta a lista com apenas os arquivos locais novos (não deletados)
+                // Arquivos locais novos (não deletados); as mídias já existentes vão por ID (keepMediaIds)
                 var streams = new List<Stream>();
                 var filesToUpload = new List<(Stream stream, string fileName, string contentType)>();
 
@@ -839,7 +839,14 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
 
                 try
                 {
-                    var mediaRes = await _transactionApi.BulkReplaceMediaAsync(userId.Value, currentTxId, filesToUpload);
+                    // Existing media the user kept (not deleted, not replaced by a local file), in display order.
+                    // The API removes any existing media that is not in this list.
+                    var keepMediaIds = _mediaSlots
+                        .Where(s => !s.IsDeleted && string.IsNullOrEmpty(s.LocalPath) && s.OriginalMediaId.HasValue)
+                        .Select(s => s.OriginalMediaId!.Value)
+                        .ToList();
+
+                    var mediaRes = await _transactionApi.BulkReplaceMediaAsync(userId.Value, currentTxId, keepMediaIds, filesToUpload);
 
                     if (!mediaRes.IsSuccess)
                     {

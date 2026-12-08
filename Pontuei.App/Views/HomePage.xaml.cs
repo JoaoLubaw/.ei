@@ -457,6 +457,7 @@ public sealed class DashboardTransactionItem : INotifyPropertyChanged
             Store = dto.TransactionStore,
             EstimatedPoints = dto.TransactionEstimatedPoints,
             PurchaseDate = dto.TransactionPurchaseDate,
-            IsOverdue = dto.IsOverdue
+            // Late (flagged by the daily job) or Pending past the deadline → red border on the home cards.
+            IsOverdue = dto.IsOverdue || dto.TransactionStatus == TransactionStatus.Late
         };
 }

@@ -178,7 +178,7 @@ public partial class TransactionMediaPage : BasePage, INotifyPropertyChanged, IQ
                         // 2. Avisamos o usuário que o arquivo está carregando
                         await Toast.Make("Abrindo arquivo...", ToastDuration.Short).Show();
 
-                        // 3. Baixamos o arquivo da API/MinIO direto para o celular
+                        // 3. Baixamos o arquivo do storage (URL assinada) direto para o celular
                         using var client = new HttpClient();
                         var response = await client.GetAsync(uri);
                         response.EnsureSuccessStatusCode();

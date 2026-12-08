@@ -15,7 +15,7 @@ namespace Pontuei.App.Services.Api;
 
 /// <summary>
 /// Central Wrapper to HttpClient for API calls.
-/// Ijects the access token into the Authorization header and handles errors in a standardized way.
+/// Injects the access token into the Authorization header and handles errors in a standardized way.
 /// </summary>
 public class ApiClient
 {
@@ -81,8 +81,37 @@ public class ApiClient
         return await ExecuteAsync<T>(request);
     }
 
+    /// <summary>
+    /// Auth endpoints that don't use the access token (the caller is not logged in yet, or the
+    /// refresh token itself is the credential). Every other route — including authenticated
+    /// ones under auth/ such as verify-email, change-password and sessions/{id}/push-token —
+    /// gets the Bearer token, and a 401 there goes through the normal refresh flow.
+    /// </summary>
+    private static readonly string[] AnonymousAuthRoutes =
+    {
+        "auth/login",            // also matches auth/login/google
+        "auth/register",
+        "auth/refresh",
+        "auth/logout",
+        "auth/forgot-password",
+        "auth/verify-reset-code",
+        "auth/reset-password",
+    };
+
     private static bool IsAuthRoute(Uri? uri)
-        => uri?.OriginalString.Contains("auth/", StringComparison.OrdinalIgnoreCase) == true;
+    {
+        string? path = uri?.OriginalString;
+        if (string.IsNullOrEmpty(path))
+            return false;
+
+        int queryStart = path.IndexOf('?');
+        if (queryStart >= 0)
+            path = path[..queryStart];
+
+        return AnonymousAuthRoutes.Any(route =>
+            path.EndsWith(route, StringComparison.OrdinalIgnoreCase) ||
+            path.Contains(route + "/", StringComparison.OrdinalIgnoreCase));
+    }
 
     private void AttachToken(HttpRequestMessage request)
     {
@@ -243,7 +272,6 @@ public class ApiClient
         string qs = string.Join("&", props);
         return string.IsNullOrEmpty(qs) ? baseUrl : $"{baseUrl}?{qs}";
     }
-
 }
 
 /// <summary>

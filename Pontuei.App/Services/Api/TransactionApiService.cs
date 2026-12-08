@@ -118,15 +118,22 @@ public class TransactionApiService
     }
 
     /// <summary>
-    /// Replaces all media files of a transaction with a new set of files. Returns the updated list of media.
-    /// This is equivalent to the "Save" action in the Media screen.
+    /// Synchronizes the media of a transaction ("Salvar" on the Mídias screen).
+    /// <paramref name="keepMediaIds"/> are the existing media to keep, in display order; any other
+    /// existing media is removed on the server. <paramref name="files"/> are new files appended after them.
     /// </summary>
     public async Task<ApiResponse<IEnumerable<TransactionMediaDto>>> BulkReplaceMediaAsync(
         Guid userId,
         Guid transactionId,
+        IEnumerable<Guid> keepMediaIds,
         IEnumerable<(Stream stream, string fileName, string contentType)> files)
     {
         using MultipartFormDataContent content = new();
+
+        foreach (Guid keepId in keepMediaIds)
+        {
+            content.Add(new StringContent(keepId.ToString()), "keepMediaIds");
+        }
 
         foreach ((Stream stream, string fileName, string contentType) in files)
         {
