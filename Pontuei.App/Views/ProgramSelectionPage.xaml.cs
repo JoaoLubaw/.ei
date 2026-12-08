@@ -35,6 +35,12 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
     private readonly List<ProgramSelectItem> _selectionOrder = [];
     private bool _isOtherSelected;
 
+    /// <summary>
+    /// The catalogue's generic "Outro" program: shown as the "Outro" option instead of a tile,
+    /// and assigned to a transaction when that option is picked in Assign mode.
+    /// </summary>
+    private LoyaltyProgramDto? _otherProgram;
+
     // ── Estado de carregamento ────────────────────────────────────────────
     private bool _isLoading;
     public bool IsLoading
@@ -192,9 +198,13 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
 
             if (response.IsSuccess && response.Data?.LoyaltyPrograms is { } programs)
             {
+                _otherProgram = programs.FirstOrDefault(IsGenericOtherProgram);
+
                 foreach (LoyaltyProgramDto program in programs)
                 {
-                    if (string.IsNullOrWhiteSpace(program.LoyaltyProgramLogoUrl))
+                    // The generic "Outro" program is the "Outro" option below, not a tile.
+                    // Programs without a logo are listed with their name.
+                    if (IsGenericOtherProgram(program))
                         continue;
 
                     ProgramItems.Add(new ProgramSelectItem
@@ -229,6 +239,10 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
                 match.IsSelected = true;
                 _selectionOrder.Add(match);
             }
+            else if (_otherProgram != null && _preSelectedProgramId.Value == _otherProgram.LoyaltyProgramId)
+            {
+                SetOtherSelected(true);
+            }
         }
         else if (_mode == ProgramSelectionMode.Filter)
         {
@@ -254,7 +268,8 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
 
         if (!item.IsSelected)
         {
-            if (_isOtherSelected) SetOtherSelected(false);
+            // Filter/Assign are single choice; in onboarding "Outro" is a complement and stays.
+            if (_isOtherSelected && _mode != ProgramSelectionMode.Onboarding) SetOtherSelected(false);
 
             while (_selectionOrder.Count >= effectiveMax)
             {
@@ -284,7 +299,10 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
             SetOtherSelected(false);
         else
         {
-            ClearProgramSelections();
+            // Single choice in Filter/Assign; in onboarding "Outro" complements the chosen programs.
+            if (_mode != ProgramSelectionMode.Onboarding)
+                ClearProgramSelections();
+
             SetOtherSelected(true);
         }
 
@@ -308,13 +326,20 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
 
     private void UpdateContinueButton()
     {
-        // Filter e Assign: qualquer estado é válido (sem seleção = sem filtro / "Outro")
-        ContinueButton.IsEnabled =
-            _mode == ProgramSelectionMode.Filter ||
-            _mode == ProgramSelectionMode.Assign ||
-            _selectionOrder.Count > 0 ||
-            _isOtherSelected;
+        ContinueButton.IsEnabled = _mode switch
+        {
+            // "Todos" (nothing or "Outro" selected) is a valid filter.
+            ProgramSelectionMode.Filter => true,
+            // A transaction needs a program: a tile or the generic "Outro".
+            ProgramSelectionMode.Assign => _selectionOrder.Count > 0 || (_isOtherSelected && _otherProgram != null),
+            // Onboarding: at least one real program; "Outro" alone isn't enough.
+            _ => _selectionOrder.Count > 0
+        };
     }
+
+    private static bool IsGenericOtherProgram(LoyaltyProgramDto program) =>
+        program.LoyaltyProgramName.Equals("Outro", StringComparison.OrdinalIgnoreCase) ||
+        program.LoyaltyProgramName.Equals("Outros", StringComparison.OrdinalIgnoreCase);
 
     // ════════════════════════════════════════════════════════════════════════
     // SALVAR / DEVOLVER E NAVEGAR
@@ -338,30 +363,34 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
         // ── Onboarding ──
         Guid? userId = AuthService.CurrentUserId;
 
-        if (userId is not null && _selectionOrder.Count > 0)
+        if (userId is null || _selectionOrder.Count == 0)
         {
-            var programsPayload = _selectionOrder
+            UpdateContinueButton();
+            return;
+        }
+
+        var bulkRequest = new BulkUpdateUserLoyaltyProgramsRequestDto
+        {
+            Programs = _selectionOrder
                 .Select((item, index) => new CreateUserLoyaltyProgramRequestDto
                 {
                     LoyaltyProgramId = item.Program.LoyaltyProgramId,
                     DisplayOrder = (short)index
                 })
-                .ToList();
+                .ToList()
+        };
 
-            var bulkRequest = new BulkUpdateUserLoyaltyProgramsRequestDto
-            {
-                Programs = programsPayload
-            };
+        ApiResponse<GetUserLoyaltyProgramsResponseDto> result =
+            await _loyaltyProgramsApi.BulkUpdateUserProgramsAsync(userId.Value, bulkRequest);
 
-            ApiResponse<GetUserLoyaltyProgramsResponseDto> result =
-                await _loyaltyProgramsApi.BulkUpdateUserProgramsAsync(userId.Value, bulkRequest);
-
-            if (!result.IsSuccess)
-                System.Diagnostics.Debug.WriteLine(
-                    $"[ProgramSelectionPage] BulkUpdate falhou: {result.ErrorMessage}");
+        if (!result.IsSuccess)
+        {
+            // ApiClient already showed the error; stay here so the user can try again
+            // (going home without programs would just send them back to this page).
+            UpdateContinueButton();
+            return;
         }
 
-        HomePage.MarkProgramCheckDone();
         await Shell.Current.GoToAsync("//home");
     }
 
@@ -402,19 +431,26 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
     {
         ProgramSelectItem? selected = _selectionOrder.Count > 0 ? _selectionOrder[0] : null;
 
-        if (selected is null || _isOtherSelected)
+        // "Outro" assigns the catalogue's generic "Outro" program.
+        LoyaltyProgramDto? program = _isOtherSelected ? _otherProgram : selected?.Program;
+
+        if (program is null)
         {
             await Shell.Current.GoToAsync("..");
             return;
         }
 
+        string logoUrl = selected != null && !_isOtherSelected
+            ? selected.LogoUrl
+            : AppConstants.ResolveStorageUrl(program.LoyaltyProgramLogoUrl);
+
         var resultParams = new Dictionary<string, object>
         {
-            ["selectedProgramId"] = selected.Program.LoyaltyProgramId,
-            ["selectedProgramName"] = selected.Program.LoyaltyProgramName,
-            ["selectedProgramLogoUrl"] = selected.LogoUrl, // <-- Corrigido aqui
-            ["selectedProgramPrimaryColor"] = selected.Program.LoyaltyProgramBrandPrimaryColor ?? string.Empty,
-            ["selectedProgramSecondaryColor"] = selected.Program.LoyaltyProgramBrandSecondaryColor ?? string.Empty,
+            ["selectedProgramId"] = program.LoyaltyProgramId,
+            ["selectedProgramName"] = program.LoyaltyProgramName,
+            ["selectedProgramLogoUrl"] = logoUrl,
+            ["selectedProgramPrimaryColor"] = program.LoyaltyProgramBrandPrimaryColor ?? string.Empty,
+            ["selectedProgramSecondaryColor"] = program.LoyaltyProgramBrandSecondaryColor ?? string.Empty,
         };
 
         await Shell.Current.GoToAsync("..", resultParams);
@@ -431,6 +467,9 @@ public sealed class ProgramSelectItem : INotifyPropertyChanged
 
     public required LoyaltyProgramDto Program { get; init; }
     public required string LogoUrl { get; init; }
+
+    public bool HasLogo => !string.IsNullOrWhiteSpace(LogoUrl);
+    public bool ShowName => !HasLogo;
 
     public bool IsSelected
     {

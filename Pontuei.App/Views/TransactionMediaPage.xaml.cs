@@ -13,6 +13,8 @@ namespace Pontuei.App.Views;
 
 public partial class TransactionMediaPage : BasePage, INotifyPropertyChanged, IQueryAttributable
 {
+    private const long MaxFileSizeBytes = 10 * 1024 * 1024;
+
     private bool _isReadOnly;
     private List<MediaSlotModel> _allSlots = new();
 
@@ -63,7 +65,9 @@ public partial class TransactionMediaPage : BasePage, INotifyPropertyChanged, IQ
 
         if (query.TryGetValue("mediaSlots", out var slotsObj) && slotsObj is List<MediaSlotModel> slots)
         {
-            _allSlots = slots;
+            // Work on a copy: "Cancelar" must leave the transaction's media untouched;
+            // only "Salvar" hands the edited list back.
+            _allSlots = slots.Select(slot => slot.Clone()).ToList();
         }
 
         // Recebe a lista atualizada devolvida pela tela de mídias ao voltar
@@ -81,14 +85,7 @@ public partial class TransactionMediaPage : BasePage, INotifyPropertyChanged, IQ
         OnPropertyChanged(nameof(IsEditable));
         OnPropertyChanged(nameof(IsReadOnly));
 
-        // DEBUG — remover após confirmar que as mídias aparecem
-        System.Diagnostics.Debug.WriteLine($"[MediaPage] OnAppearing — _allSlots.Count={_allSlots.Count}, isReadOnly={_isReadOnly}");
-        foreach (var s in _allSlots)
-            System.Diagnostics.Debug.WriteLine($"[MediaPage]   slot: RemoteUrl={s.RemoteUrl}, LocalPath={s.LocalPath}, IsDeleted={s.IsDeleted}, IsPdf={s.IsPdf}, FileType={s.FileType}");
-
         RefreshActiveSlots();
-
-        System.Diagnostics.Debug.WriteLine($"[MediaPage] ActiveSlots.Count={ActiveSlots.Count}");
     }
 
     private void RefreshActiveSlots()
@@ -109,10 +106,7 @@ public partial class TransactionMediaPage : BasePage, INotifyPropertyChanged, IQ
         {
             var customFileType = new FilePickerFileType(new Dictionary<DevicePlatform, IEnumerable<string>>
             {
-                { DevicePlatform.iOS, new[] { "public.image", "com.adobe.pdf" } },
-                { DevicePlatform.Android, new[] { "image/*", "application/pdf" } },
-                { DevicePlatform.WinUI, new[] { ".jpg", ".jpeg", ".png", ".pdf" } },
-                { DevicePlatform.macOS, new[] { "public.image", "com.adobe.pdf" } }
+                { DevicePlatform.Android, new[] { "image/*", "application/pdf" } }
             });
 
             var options = new PickOptions
@@ -132,6 +126,13 @@ public partial class TransactionMediaPage : BasePage, INotifyPropertyChanged, IQ
                     {
                         await DisplayAlert("Limite", "Você atingiu o limite máximo de 6 mídias.", "OK");
                         break;
+                    }
+
+                    // Same limit as the API (10 MB per file): reject before uploading.
+                    if (new FileInfo(result.FullPath).Length > MaxFileSizeBytes)
+                    {
+                        await DisplayAlert("Arquivo muito grande", $"\"{result.FileName}\" tem mais de 10 MB e não foi adicionado.", "OK");
+                        continue;
                     }
 
                     var newSlot = new MediaSlotModel
@@ -294,4 +295,11 @@ public class MediaSlotModel : INotifyPropertyChanged
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    public MediaSlotModel Clone()
+    {
+        MediaSlotModel copy = (MediaSlotModel)MemberwiseClone();
+        copy.PropertyChanged = null; // don't carry the original's UI subscriptions
+        return copy;
+    }
 }

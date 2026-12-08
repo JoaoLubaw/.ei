@@ -47,11 +47,25 @@ public partial class SettingsPage : BasePage, INotifyPropertyChanged
     // Retorna 'true' apenas se o painel estiver fechado
     public bool ShowVerifyButton => !IsVerifyingEmail;
 
+    private string? _pendingEmail;
+    /// <summary>
+    /// New e-mail waiting for confirmation (the account keeps the current one until the code is verified).
+    /// </summary>
+    public string? PendingEmail
+    {
+        get => _pendingEmail;
+        set { _pendingEmail = value; OnPropertyChanged(); OnPropertyChanged(nameof(VerificationTargetText)); }
+    }
+
+    public string VerificationTargetText => string.IsNullOrEmpty(PendingEmail)
+        ? $"Enviamos um código de 6 dígitos para o seu e-mail: {UserEmail}"
+        : $"Enviamos um código de 6 dígitos para o novo e-mail: {PendingEmail}";
+
     private bool _pushAccepted;
     private bool _emailNotificationsAccepted;
 
     public string UserName { get => _userName; set { _userName = value; OnPropertyChanged(); } }
-    public string UserEmail { get => _userEmail; set { _userEmail = value; OnPropertyChanged(); } }
+    public string UserEmail { get => _userEmail; set { _userEmail = value; OnPropertyChanged(); OnPropertyChanged(nameof(VerificationTargetText)); } }
 
     public bool IsNameReadOnly { get => _isNameReadOnly; set { _isNameReadOnly = value; OnPropertyChanged(nameof(IsNameReadOnly)); OnPropertyChanged(nameof(IsNameEditing)); } }
     public bool IsNameEditing => !IsNameReadOnly;
@@ -102,11 +116,19 @@ public partial class SettingsPage : BasePage, INotifyPropertyChanged
 
         UserName = user.UserName;
         UserEmail = user.UserEmail;
+        PendingEmail = user.PendingEmail;
         _userNameBackup = user.UserName;
         _userEmailBackup = user.UserEmail;
 
         IsEmailUnverified = !user.UserEmailVerified;
-        UnverifiedEmailCard.IsVisible = IsEmailUnverified;
+        UnverifiedEmailCard.IsVisible = IsEmailUnverified && string.IsNullOrEmpty(PendingEmail);
+
+        // A pending e-mail change: open the code panel right away.
+        if (!string.IsNullOrEmpty(PendingEmail) && !IsVerifyingEmail)
+        {
+            IsVerifyingEmail = true;
+            await TogglePanelAnimationAsync(VerifyEmailPanel, true);
+        }
 
         _pushAccepted = user.UserPushNotificationsEnabled;
         PushCheckMark.IsVisible = _pushAccepted;
@@ -209,10 +231,9 @@ public partial class SettingsPage : BasePage, INotifyPropertyChanged
         if (_isBusy) return;
 
         var email = EmailEntry.Text?.Trim() ?? string.Empty;
-        if (string.IsNullOrEmpty(email) || !email.Contains('@'))
+        if (!Pontuei.Shared.Common.ValidationUtils.IsValidEmail(email))
         {
-            UserEmail = _userEmailBackup;
-            IsEmailReadOnly = true;
+            await DisplayAlertAsync("E-mail inválido", "Digite um endereço de e-mail válido.", "OK");
             return;
         }
 
@@ -235,15 +256,15 @@ public partial class SettingsPage : BasePage, INotifyPropertyChanged
         }
 
         // O backend dispara o fluxo de verificação automaticamente ao trocar o e-mail
-        UserEmail = email;
-        _userEmailBackup = email;
+        // The API only switches the e-mail after the code sent to the new address is confirmed.
+        UserEmail = _userEmailBackup;
         IsEmailReadOnly = true;
-        IsEmailUnverified = true;
+        PendingEmail = response.Data?.PendingEmail ?? email;
 
         if (!IsVerifyingEmail)
         {
             IsVerifyingEmail = true;
-            UnverifiedEmailCard.IsVisible = false; // Esconde o alerta instantaneamente (pois ele não estava na tela antes da edição)
+            UnverifiedEmailCard.IsVisible = false;
             await TogglePanelAnimationAsync(VerifyEmailPanel, true);
         }
     }
@@ -294,8 +315,10 @@ public partial class SettingsPage : BasePage, INotifyPropertyChanged
         IsEmailUnverified = false;
         EmailCodeEntry.Text = string.Empty;
 
-        // Anima a saída do painel (o alerta amarelo não volta porque a conta foi validada!)
         await TogglePanelAnimationAsync(VerifyEmailPanel, false);
+
+        // Confirming a pending change switches the account e-mail: reload it.
+        await LoadUserAsync();
     }
 
     private void OnNewPasswordChanged(object sender, TextChangedEventArgs e)
@@ -325,8 +348,17 @@ public partial class SettingsPage : BasePage, INotifyPropertyChanged
             ConfirmNewPassword = ConfirmPasswordEntry.Text ?? string.Empty
         };
 
-        if (!request.PasswordsMatch() || !request.IsValidPassword() || string.IsNullOrWhiteSpace(request.CurrentPassword))
+        string? validationError =
+            string.IsNullOrWhiteSpace(request.CurrentPassword) ? "Informe a senha atual." :
+            !request.IsValidPassword() ? "A nova senha precisa ter pelo menos 8 caracteres, com letra maiúscula, minúscula, número e caractere especial." :
+            !request.PasswordsMatch() ? "A confirmação não corresponde à nova senha." :
+            null;
+
+        if (validationError != null)
+        {
+            await DisplayAlertAsync("Alterar senha", validationError, "OK");
             return;
+        }
 
         _isBusy = true;
         var response = await _authApi.ChangePasswordAsync(request);
@@ -334,7 +366,8 @@ public partial class SettingsPage : BasePage, INotifyPropertyChanged
 
         if (!response.IsSuccess) return; // erro já mostrado via toast; painel permanece aberto
 
-        // Sucesso: Fecha o painel suavemente
+        // This device stays logged in; every other session was signed out by the API.
+        await CommunityToolkit.Maui.Alerts.Toast.Make("Senha alterada. Os outros dispositivos foram desconectados.", CommunityToolkit.Maui.Core.ToastDuration.Long, 14).Show();
         IsChangingPassword = false;
         await TogglePanelAnimationAsync(ChangePasswordPanel, false);
 
@@ -398,7 +431,6 @@ public partial class SettingsPage : BasePage, INotifyPropertyChanged
         if (!response.IsSuccess) return; // erro já mostrado via toast
 
         await AuthService.LogoutAsync();
-        HomePage.ResetProgramCheck();
         await Shell.Current.GoToAsync("//auth");
     }
 
@@ -410,7 +442,6 @@ public partial class SettingsPage : BasePage, INotifyPropertyChanged
         {
             await _authApi.LogoutAsync();
 
-            HomePage.ResetProgramCheck();
 
             await Shell.Current.GoToAsync("//auth");
         }

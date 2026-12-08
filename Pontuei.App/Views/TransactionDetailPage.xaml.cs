@@ -38,7 +38,12 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
     // Guardamos o ID aqui quando vem por query param, e carregamos em OnAppearing
     // onde podemos usar async/await com segurança (ApplyQueryAttributes é sync).
     private Guid? _pendingTransactionId;
-    private int _estimatedPoints;
+    private decimal _estimatedPoints;
+    private TransactionStatus _status = TransactionStatus.Pending;
+    private DateOnly? _deadline;
+
+    /// <summary>Pending and Late transactions can still be edited and have their status updated.</summary>
+    private bool IsOpen => _status is TransactionStatus.Pending or TransactionStatus.Late;
     // A lista que guarda o estado dos até 6 arquivos
     private List<MediaSlotModel> _mediaSlots = new();
 
@@ -77,7 +82,9 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
 
     public string FormattedPurchaseDate => _purchaseDate.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("pt-BR"));
 
-    // FIX: Propriedades dinâmicas para a 1ª Caixa (Esquerda)
+    // View mode: left box = when the items arrived (or the purchase date, if they haven't yet);
+    // right box = the date the points are expected (computed by the API, falls back to the purchase date).
+    // Create/Edit mode: purchase date and item receipt date (both editable).
     public string FirstDateHeader => (_mode == TransactionDetailMode.View && _receiptDate.HasValue)
         ? "RECEBIMENTO DE ITENS"
         : "DATA DE COMPRA";
@@ -86,8 +93,7 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
         ? _receiptDate.Value.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("pt-BR"))
         : FormattedPurchaseDate;
 
-    // FIX: Propriedades dinâmicas para a 2ª Caixa (Direita)
-    public string SecondDateHeader => (_mode == TransactionDetailMode.View && _receiptDate.HasValue)
+    public string SecondDateHeader => _mode == TransactionDetailMode.View
         ? "DATA ESPERADA DE PONTUAÇÃO"
         : "RECEBIMENTO DE ITENS";
 
@@ -95,11 +101,12 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
     {
         get
         {
-            if (_mode == TransactionDetailMode.View && _receiptDate.HasValue)
+            if (_mode == TransactionDetailMode.View)
             {
-                // Soma os dias de prazo à data de recebimento
-                return _receiptDate.Value.AddDays(_deadlineDays).ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("pt-BR"));
+                DateOnly deadline = _deadline ?? (_receiptDate ?? _purchaseDate).AddDays(_deadlineDays);
+                return deadline.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("pt-BR"));
             }
+
             return _receiptDate?.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("pt-BR")) ?? "Não definido";
         }
     }
@@ -218,6 +225,8 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
         }
         else
         {
+            // ApiClient already showed the error; there's nothing to display here.
+            await Shell.Current.GoToAsync("..");
         }
     }
 
@@ -236,12 +245,13 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
         };
 
         DeleteButton.IsVisible = isView;
-        EditButton.IsVisible = isView;
+        // Received/Disputed are final: the API only edits or re-status open transactions.
+        EditButton.IsVisible = isView && IsOpen;
 
         DeadlineStepperGrid.InputTransparent = isView;
         PointsStepperGrid.InputTransparent = isView;
 
-        UpdateStatusButton.IsVisible = isView;
+        UpdateStatusButton.IsVisible = isView && IsOpen;
         UpdateStatusPanel.IsVisible = false;
         SaveCancelButtons.IsVisible = isCreateOrEdit;
 
@@ -266,6 +276,8 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
         _deadlineDays = dto.TransactionReceiptDeadlineDays;
         _pointsPerReal = dto.TransactionPointsPerReal;
         _selectedProgram = dto.LoyaltyProgram;
+        _status = dto.TransactionStatus;
+        _deadline = dto.Deadline;
         _totalValue = dto.TransactionTotalValue;
         _cents = (long)(_totalValue * 100);
 
@@ -407,7 +419,7 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
 
     // ── Handlers Steppers ──────────────────────────────────────────────────
     private void OnDeadlineMinus(object sender, TappedEventArgs e) { if (_deadlineDays > 1) { _deadlineDays--; OnPropertyChanged(nameof(DeadlineDaysDisplay)); } }
-    private void OnDeadlinePlus(object sender, TappedEventArgs e) { _deadlineDays++; OnPropertyChanged(nameof(DeadlineDaysDisplay)); }
+    private void OnDeadlinePlus(object sender, TappedEventArgs e) { if (_deadlineDays < TransactionLimits.MaxDeadlineDays) { _deadlineDays++; OnPropertyChanged(nameof(DeadlineDaysDisplay)); } }
     // Pressed dispara no momento exato que o dedo toca — ideal para hold-to-repeat.
     // O step imediato acontece aqui; o loop de repetição começa após 400ms de hold.
     private void OnPointsMinusPressed(object sender, EventArgs e)
@@ -574,10 +586,10 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
         if (!confirm) return;
 
         var userId = AuthService.CurrentUserId;
-        if (userId.HasValue && _transactionId.HasValue)
-        {
-            await _transactionApi.DeleteTransactionAsync(userId.Value, _transactionId.Value);
-        }
+        if (!userId.HasValue || !_transactionId.HasValue) return;
+
+        var result = await _transactionApi.DeleteTransactionAsync(userId.Value, _transactionId.Value);
+        if (!result.IsSuccess) return; // ApiClient already showed the error; stay on the page
 
         await Shell.Current.GoToAsync("..");
     }
@@ -598,7 +610,7 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
         }
 
         // Preenche o campo com os pontos esperados por padrão
-        ActualPointsEntry.Text = _estimatedPoints.ToString(); // <-- ADICIONE AQUI
+        ActualPointsEntry.Text = Math.Round(_estimatedPoints).ToString("0", CultureInfo.InvariantCulture);
 
         UpdateStatusPanel.IsVisible = true;
         UpdateStatusButton.IsVisible = false;
@@ -616,13 +628,10 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
         var req = new UpdateTransactionRequestDto { TransactionItemReceiptDate = picked };
         var res = await _transactionApi.UpdateTransactionAsync(userId.Value, _transactionId.Value, req);
 
-        if (!res.IsSuccess)
-        {
-            await Toast.Make(res.ErrorMessage ?? "Erro ao salvar recebimento.", ToastDuration.Short).Show();
-            return false;
-        }
+        if (!res.IsSuccess) return false; // ApiClient already showed the error
 
         _receiptDate = picked;
+        _deadline = res.Data?.Deadline ?? _deadline;
         NotifyDateDisplayChanged();
         OnPropertyChanged(nameof(ReceiptDateTextColor));
         OnPropertyChanged(nameof(CanClearReceiptDate));
@@ -644,25 +653,10 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
 
         var res = await _transactionApi.UpdateTransactionStatusAsync(userId.Value, _transactionId.Value, req);
 
-        if (res.IsSuccess)
-        {
-            // SUCESSO: Agora sim fechamos o painel
-            UpdateStatusPanel.IsVisible = false;
-            UpdateStatusButton.IsVisible = true;
+        // On error ApiClient already showed the message: keep the panel open to try again.
+        if (!res.IsSuccess) return;
 
-            await Toast.Make("Transação marcada como contestada.", ToastDuration.Short).Show();
-            await LoadTransactionFromApiAsync(_transactionId.Value);
-        }
-        else
-        {
-            // ERRO: O painel continua ABERTO para você corrigir/ver os dados
-            string errorMsg = !string.IsNullOrWhiteSpace(res.ErrorMessage)
-                ? res.ErrorMessage
-                : "Erro 400 (Bad Request): Verifique os dados.";
-
-            await Toast.Make(errorMsg, ToastDuration.Long, 14).Show();
-        }
-
+        await Toast.Make("Transação marcada como contestada.", ToastDuration.Short).Show();
         await Shell.Current.GoToAsync("//home");
     }
 
@@ -694,26 +688,10 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
 
         var res = await _transactionApi.UpdateTransactionStatusAsync(userId.Value, _transactionId.Value, req);
 
-        if (res.IsSuccess)
-        {
-            // SUCESSO: Agora sim fechamos o painel
-            UpdateStatusPanel.IsVisible = false;
-            UpdateStatusButton.IsVisible = true;
+        // On error ApiClient already showed the message: keep the panel open to try again.
+        if (!res.IsSuccess) return;
 
-            await Toast.Make("Pontos recebidos com sucesso!", ToastDuration.Short).Show();
-            await LoadTransactionFromApiAsync(_transactionId.Value);
-
-        }
-        else
-        {
-            // ERRO: O painel continua ABERTO para você corrigir/ver os dados
-            string errorMsg = !string.IsNullOrWhiteSpace(res.ErrorMessage)
-                ? res.ErrorMessage
-                : "Erro 400 (Bad Request): Verifique os dados.";
-
-            await Toast.Make(errorMsg, ToastDuration.Long, 14).Show();
-        }
-
+        await Toast.Make("Pontos recebidos com sucesso!", ToastDuration.Short).Show();
         await Shell.Current.GoToAsync("//home");
     }
 
@@ -901,6 +879,12 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
         if (_selectedProgram == null)
         {
             ShowFieldError(ProgramSelectorBorder, ProgramError, "Selecione um programa.");
+            isValid = false;
+        }
+
+        if (_receiptDate.HasValue && _receiptDate.Value < _purchaseDate)
+        {
+            Toast.Make("A data de recebimento dos itens não pode ser anterior à data da compra.", ToastDuration.Long, 14).Show();
             isValid = false;
         }
 

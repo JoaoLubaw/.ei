@@ -75,7 +75,7 @@
 
             <!-- ── PAINEL EXPANSIVO: VERIFICAR E-MAIL ── -->
             <VerticalStackLayout x:Name="VerifyEmailPanel" IsVisible="False" Opacity="0" Spacing="10" Margin="4,0,4,16">
-                <Label Text="Enviamos um código de 6 dígitos para o seu e-mail:" TextColor="#6B6B6B" FontFamily="PoppinsRegular" FontSize="12" />
+                <Label Text="{Binding VerificationTargetText}" TextColor="#6B6B6B" FontFamily="PoppinsRegular" FontSize="12" />
                 
                 <Border HeightRequest="48" BackgroundColor="#3f3838" StrokeThickness="0">
                     <Border.StrokeShape><RoundRectangle CornerRadius="24" /></Border.StrokeShape>

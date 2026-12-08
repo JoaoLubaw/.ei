@@ -20,7 +20,6 @@ public partial class HomePage : BasePage, INotifyPropertyChanged
     // ── Guard de onboarding ───────────────────────────────────────────────
     // static: sobrevive à re-criação da página pelo Shell sem fazer nova
     // chamada de rede a cada retorno à home.
-    private static bool _programCheckDone;
 
     // ── Estado de censura ─────────────────────────────────────────────────
     private bool _isCensored;
@@ -86,15 +85,6 @@ public partial class HomePage : BasePage, INotifyPropertyChanged
         BottomNav.SetActiveTab(Controls.BottomNavBar.NavTab.Home, animate: false);
 
         // Guard de onboarding — só roda uma vez por sessão de app
-        if (!_programCheckDone)
-        {
-            _programCheckDone = true;
-            bool hasProgramas = await CheckUserProgramsAsync();
-            if (!hasProgramas) return;   // navegou para program-selection; para aqui
-        }
-
-        // Carrega o dashboard real a cada vez que a tela aparece, garantindo
-        // que adições/remoções de transações se reflitam ao voltar para a home.
         await LoadDashboardAsync();
     }
 
@@ -103,44 +93,8 @@ public partial class HomePage : BasePage, INotifyPropertyChanged
     // ════════════════════════════════════════════════════════════════════════
 
     /// <summary>
-    /// Verifica se o usuário já tem programas vinculados.
-    /// Retorna <c>true</c> se tem (ou se a chamada falhou — vai para a home mesmo assim).
-    /// Retorna <c>false</c> se não tem — navega para a seleção de programas.
+    /// Loads the dashboard. Users without a favorite program (new accounts) are sent to onboarding.
     /// </summary>
-    private async Task<bool> CheckUserProgramsAsync()
-    {
-        Guid? userId = AuthService.CurrentUserId;
-        if (userId is null) return true;
-
-        try
-        {
-            var response = await _loyaltyProgramsApi.GetUserProgramsAsync(
-                userId.Value,
-                new Pontuei.Shared.Dtos.Requests.GetUserLoyaltyProgramsRequestDto
-                {
-                    Page = 1,
-                    Size = 1   // só precisamos saber se existe ao menos um
-                });
-
-            if (response.IsSuccess && response.Data?.TotalElements == 0)
-            {
-                await Shell.Current.GoToAsync("program-selection", animate: false);
-                return false;
-            }
-        }
-        catch (Exception ex)
-        {
-            // Falha silenciosa — não bloqueia o acesso à home
-            System.Diagnostics.Debug.WriteLine($"[HomePage] CheckUserProgramsAsync falhou: {ex.Message}");
-        }
-
-        return true;
-    }
-
-    // ════════════════════════════════════════════════════════════════════════
-    // CARREGAMENTO DO DASHBOARD VIA API
-    // ════════════════════════════════════════════════════════════════════════
-
     private async Task LoadDashboardAsync()
     {
         Guid? userId = AuthService.CurrentUserId;
@@ -158,13 +112,14 @@ public partial class HomePage : BasePage, INotifyPropertyChanged
 
             if (response.IsSuccess && response.Data != null)
             {
-                ApplyDashboardSummary(response.Data);
-
-                if (Cards.Count == 0)
+                // No favorite program yet (new account): go to onboarding.
+                if (response.Data.TopPrograms.Count == 0)
                 {
                     await Shell.Current.GoToAsync("program-selection", animate: false);
                     return;
                 }
+
+                ApplyDashboardSummary(response.Data);
             }
             else
             {
@@ -293,18 +248,6 @@ public partial class HomePage : BasePage, INotifyPropertyChanged
     // ════════════════════════════════════════════════════════════════════════
     // HELPERS ESTÁTICOS (chamados por ProgramSelectionPage)
     // ════════════════════════════════════════════════════════════════════════
-
-    /// <summary>
-    /// Chamado pela <see cref="ProgramSelectionPage"/> após salvar os programas,
-    /// para que a home não repita o guard imediatamente.
-    /// </summary>
-    public static void MarkProgramCheckDone() => _programCheckDone = true;
-
-    /// <summary>
-    /// Deve ser chamado no logout para que o próximo usuário
-    /// passe pelo guard normalmente.
-    /// </summary>
-    public static void ResetProgramCheck() => _programCheckDone = false;
 }
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -415,7 +358,7 @@ public sealed class DashboardTransactionItem : INotifyPropertyChanged
     public Guid TransactionId { get; init; }
     public required string Description { get; init; }
     public required string Store { get; init; }
-    public required int EstimatedPoints { get; init; }
+    public required decimal EstimatedPoints { get; init; }
     public bool IsOverdue { get; init; }
     public required DateOnly PurchaseDate { get; init; }
     public string? Source { get; init; }   // nome do programa — usado no card "Outros"
@@ -457,6 +400,7 @@ public sealed class DashboardTransactionItem : INotifyPropertyChanged
             Store = dto.TransactionStore,
             EstimatedPoints = dto.TransactionEstimatedPoints,
             PurchaseDate = dto.TransactionPurchaseDate,
+            Source = dto.LoyaltyProgram?.LoyaltyProgramName,
             // Late (flagged by the daily job) or Pending past the deadline → red border on the home cards.
             IsOverdue = dto.IsOverdue || dto.TransactionStatus == TransactionStatus.Late
         };

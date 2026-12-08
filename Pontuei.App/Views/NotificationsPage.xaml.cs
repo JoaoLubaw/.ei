@@ -63,38 +63,46 @@ public partial class NotificationsPage : BasePage, INotifyPropertyChanged
 
     // ── Integração com a API ──────────────────────────────────────────────
 
-    private async Task LoadNotificationsAsync()
+    private const int PageSize = 20;
+    private int _currentPage;
+
+    private bool _hasMore;
+    /// <summary>More pages available: shows the "Carregar mais" button.</summary>
+    public bool HasMore
+    {
+        get => _hasMore;
+        set { _hasMore = value; OnPropertyChanged(); }
+    }
+
+    private async Task LoadNotificationsAsync(bool append = false)
     {
         Guid? userId = AuthService.CurrentUserId;
-        if (userId == null) return;
+        if (userId == null || IsLoading) return;
 
+        int page = append ? _currentPage + 1 : 1;
         IsLoading = true;
 
         try
         {
-            // Busca a primeira página de notificações (ajuste o tamanho conforme precisar)
-            var request = new GetNotificationsRequestDto { Page = 1, Size = 50 };
+            var request = new GetNotificationsRequestDto { Page = page, Size = PageSize };
             var response = await _notificationApi.GetNotificationsAsync(userId.Value, request);
 
             if (response.IsSuccess && response.Data != null)
             {
-                Notifications.Clear();
+                if (!append)
+                    Notifications.Clear();
 
                 foreach (var dto in response.Data.Notifications)
-                {
                     Notifications.Add(NotificationItem.FromDto(dto));
-                }
 
+                _currentPage = page;
+                HasMore = page < response.Data.TotalPages;
                 RefreshState();
-            }
-            else
-            {
-                System.Diagnostics.Debug.WriteLine($"[API Erro] Falha ao carregar notificações: {response.ErrorMessage}");
             }
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[Erro] LoadNotificationsAsync: {ex.Message}");
+            System.Diagnostics.Debug.WriteLine($"[NotificationsPage] Erro ao carregar notificações: {ex.Message}");
         }
         finally
         {
@@ -103,28 +111,40 @@ public partial class NotificationsPage : BasePage, INotifyPropertyChanged
         }
     }
 
-    // ── Handlers ──────────────────────────────────────────────────────────
+    private async void OnLoadMoreClicked(object sender, EventArgs e)
+    {
+        if (!HasMore) return;
+        await LoadNotificationsAsync(append: true);
+    }
 
     private async void OnNotificationTapped(object sender, TappedEventArgs e)
     {
-        if (e.Parameter is NotificationItem item && !item.IsRead)
+        if (e.Parameter is not NotificationItem item) return;
+
+        if (!item.IsRead)
         {
             try
             {
-                // Dispara a chamada para a API para marcar como lida
                 var response = await _notificationApi.MarkAsReadAsync(item.NotificationId);
-
                 if (response.IsSuccess)
                 {
                     item.IsRead = true;
                     RefreshState();
-                    // Opcional: Aqui você pode disparar um evento global para atualizar a bolinha do menu inferior
                 }
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"[Erro] OnNotificationTapped: {ex.Message}");
+                System.Diagnostics.Debug.WriteLine($"[NotificationsPage] Erro ao marcar como lida: {ex.Message}");
             }
+        }
+
+        // Notifications about a transaction open it, so the user can update its status right away.
+        if (item.TransactionId.HasValue)
+        {
+            await Shell.Current.GoToAsync("transaction-detail", new Dictionary<string, object>
+            {
+                { "transactionId", item.TransactionId.Value.ToString() }
+            });
         }
     }
 
@@ -167,6 +187,7 @@ public partial class NotificationsPage : BasePage, INotifyPropertyChanged
 public sealed class NotificationItem : INotifyPropertyChanged
 {
     public required Guid NotificationId { get; init; }
+    public Guid? TransactionId { get; init; }
     public required string Message { get; init; }
     public required decimal Points { get; init; }
 
@@ -195,6 +216,7 @@ public sealed class NotificationItem : INotifyPropertyChanged
         return new NotificationItem
         {
             NotificationId = dto.NotificationId,
+            TransactionId = dto.TransactionId,
             Message = dto.NotificationMessage ?? "Você tem uma nova notificação.",
             Points = dto.NotificationPointsAmount ?? 0,
             IsRead = dto.NotificationIsRead

@@ -122,72 +122,95 @@ public partial class HistoryPage : BasePage, INotifyPropertyChanged, IQueryAttri
         // Inicializa os filtros. Você pode mudar qual começa selecionado ajustando IsSelected
         Filters.Add(new StatusFilterItem { Name = "Atrasadas", Color = Color.FromArgb("#C0392B"), IsSelected = false });
         Filters.Add(new StatusFilterItem { Name = "Recebidas", Color = Color.FromArgb("#4E8A61"), IsSelected = false });
-        Filters.Add(new StatusFilterItem { Name = "Canceladas", Color = Color.FromArgb("#6B6B6B"), IsSelected = false });
+        Filters.Add(new StatusFilterItem { Name = "Contestadas", Color = Color.FromArgb("#6B6B6B"), IsSelected = false });
     }
 
     // ── Integração com API ────────────────────────────────────────────────
 
-    private async Task LoadTransactionsAsync()
+    private const int PageSize = 20;
+    private int _currentPage;
+    private int _loadVersion;
+
+    private bool _hasMore;
+    /// <summary>More pages available: shows the "Carregar mais" button.</summary>
+    public bool HasMore
+    {
+        get => _hasMore;
+        set { _hasMore = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>
+    /// Loads the first page (<paramref name="append"/> = false) or the next one.
+    /// Results of an older call (e.g. the user switched filters meanwhile) are discarded.
+    /// </summary>
+    private async Task LoadTransactionsAsync(bool append = false)
     {
         Guid? userId = AuthService.CurrentUserId;
         if (userId is null) return;
 
+        int version = ++_loadVersion;
+        int page = append ? _currentPage + 1 : 1;
+
         IsLoading = true;
-        Transactions.Clear();
+        if (!append)
+        {
+            Transactions.Clear();
+            HasMore = false;
+        }
 
         try
         {
-            // Descobre qual filtro está ativo no momento
-            var activeFilter = Filters.FirstOrDefault(f => f.IsSelected)?.Name;
-
             var request = new GetTransactionsRequestDto
             {
-                Page = 1,
-                Size = 50, // Ajuste para implementar paginação se necessário
+                Page = page,
+                Size = PageSize,
                 Filters = new TransactionFiltersDto
                 {
                     LoyaltyProgramId = _currentLoyaltyProgramId
                 }
             };
 
-            // Aplica os parâmetros de GET com base no botão de status selecionado
-            if (activeFilter == "Atrasadas")
+            switch (Filters.FirstOrDefault(f => f.IsSelected)?.Name)
             {
-                request.Filters.IsOverdue = true;
-                // Dependendo da sua regra de negócio, pode precisar filtrar por TransactionStatus.Pending também
-            }
-            else if (activeFilter == "Recebidas")
-            {
-                // Assumindo que o enum possui o valor Received (como visto em UpdateTransactionStatusRequestDto)
-                if (Enum.TryParse<TransactionStatus>("Received", out var receivedStatus))
-                    request.Filters.TransactionStatus = receivedStatus;
-            }
-            else if (activeFilter == "Canceladas")
-            {
-                // Ajuste o nome do Enum para o que representa "Cancelado" no seu back-end (ex: Cancelled, Disputed)
-                if (Enum.TryParse<TransactionStatus>("Cancelled", out var cancelledStatus))
-                    request.Filters.TransactionStatus = cancelledStatus;
+                case "Atrasadas":
+                    request.Filters.IsOverdue = true;
+                    break;
+                case "Recebidas":
+                    request.Filters.TransactionStatus = TransactionStatus.Received;
+                    break;
+                case "Contestadas":
+                    request.Filters.TransactionStatus = TransactionStatus.Disputed;
+                    break;
             }
 
             var response = await _transactionApi.GetTransactionsAsync(userId.Value, request);
+
+            if (version != _loadVersion)
+                return; // a newer load started while this one was running
 
             if (response.IsSuccess && response.Data != null)
             {
                 foreach (var dto in response.Data.Transactions)
                 {
+                    bool received = dto.TransactionStatus == TransactionStatus.Received;
+
                     Transactions.Add(new HistoryTransactionItem
                     {
                         TransactionId = dto.TransactionId,
                         Description = dto.TransactionDescription,
                         Store = dto.TransactionStore,
-                        ProgramLogo = "", // Se a API de transação não retorna a logo, você precisará preencher via cache ou relacionamento
-                        Points = dto.TransactionEstimatedPoints,
+                        ProgramLogo = AppConstants.ResolveStorageUrl(dto.LoyaltyProgram?.LoyaltyProgramLogoUrl),
+                        // Received: what was actually credited; otherwise the estimate.
+                        Points = received ? dto.TransactionActualReceivedPoints ?? dto.TransactionEstimatedPoints : dto.TransactionEstimatedPoints,
                         ExpectedDate = dto.Deadline,
-                        ReceivedDate = dto.TransactionItemReceiptDate,
-                        // Define a cor de status do card baseada no status/overdue
+                        // "Recebido" = when the points were credited (status date), not when the items arrived.
+                        ReceivedDate = received ? dto.TransactionStatusUpdatedAt : null,
                         StatusColor = GetColorForTransaction(dto)
                     });
                 }
+
+                _currentPage = page;
+                HasMore = page < response.Data.TotalPages;
             }
         }
         catch (Exception ex)
@@ -196,14 +219,21 @@ public partial class HistoryPage : BasePage, INotifyPropertyChanged, IQueryAttri
         }
         finally
         {
-            IsLoading = false;
+            if (version == _loadVersion)
+                IsLoading = false;
         }
+    }
+
+    private async void OnLoadMoreClicked(object sender, EventArgs e)
+    {
+        if (IsLoading || !HasMore) return;
+        await LoadTransactionsAsync(append: true);
     }
 
     private Color GetColorForTransaction(TransactionDto dto)
     {
         if (dto.IsOverdue) return Color.FromArgb("#C0392B"); // Vermelho
-        if (dto.TransactionStatus.ToString() == "Received") return Color.FromArgb("#4E8A61"); // Verde
+        if (dto.TransactionStatus == TransactionStatus.Received) return Color.FromArgb("#4E8A61"); // Verde
         return Color.FromArgb("#6B6B6B"); // Cinza padrão
     }
 
@@ -222,7 +252,8 @@ public partial class HistoryPage : BasePage, INotifyPropertyChanged, IQueryAttri
             ? Color.FromArgb("#4A4A4A")
             : Color.FromArgb(secondaryHex.StartsWith('#') ? secondaryHex : $"#{secondaryHex}");
 
-        _ = LoadTransactionsAsync();
+        // No load here: the page's OnAppearing (which runs right after returning from the
+        // program filter) reloads with the new program — loading twice could duplicate items.
     }
 
     // ── Filtros Animados ──────────────────────────────────────────────────
@@ -324,7 +355,8 @@ public class HistoryTransactionItem
     public required string Description { get; init; }
     public required string Store { get; init; }
     public required string ProgramLogo { get; init; }
-    public required int Points { get; init; }
+    public bool HasProgramLogo => !string.IsNullOrWhiteSpace(ProgramLogo);
+    public required decimal Points { get; init; }
     public required Color StatusColor { get; init; }
     public required DateOnly? ExpectedDate { get; init; }
     public DateOnly? ReceivedDate { get; init; }

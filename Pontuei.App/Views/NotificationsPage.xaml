@@ -97,6 +97,16 @@
                         </DataTemplate>
                     </BindableLayout.ItemTemplate>
                 </VerticalStackLayout>
+
+                <!-- PAGINAÇÃO -->
+                <Button Text="Carregar mais"
+                        IsVisible="{Binding HasMore}"
+                        Clicked="OnLoadMoreClicked"
+                        Margin="24,12,24,0"
+                        BackgroundColor="Transparent"
+                        TextColor="#3A6B4A"
+                        FontFamily="PoppinsSemibold"
+                        FontSize="14" />
                                 
                 <!-- ESTADO VAZIO -->
                 <VerticalStackLayout x:Name="EmptyState"

@@ -366,7 +366,6 @@ public partial class ReorderProgramsPage : BasePage, INotifyPropertyChanged
 
             if (response.IsSuccess)
             {
-                HomePage.MarkProgramCheckDone();
                 await Shell.Current.GoToAsync("..");
             }
         }

@@ -1,6 +1,5 @@
 using CommunityToolkit.Maui.Alerts;
 using CommunityToolkit.Maui.Core;
-using Plugin.Firebase.CloudMessaging;
 using Plugin.Firebase.Auth;
 using Pontuei.App.Services;
 using Pontuei.App.Services.Api;
@@ -293,6 +292,7 @@ public partial class AuthPage : ContentPage
 
         if (response.IsSuccess)
         {
+            await RegisterFcmTokenAsync();
             await Shell.Current.GoToAsync("//home");
         }
         else
@@ -344,7 +344,7 @@ public partial class AuthPage : ContentPage
 
             if (!response.IsSuccess) return;
 
-            _ = TryRegisterPushTokenAsync();
+            await RegisterFcmTokenAsync();
             await Shell.Current.GoToAsync("//home");
 #else
             await Toast.Make("Login com Google não suportado nesta plataforma.", ToastDuration.Long, 14).Show();
@@ -352,6 +352,12 @@ public partial class AuthPage : ContentPage
         }
         catch (GetCredentialCancellationException)
         {
+            await Toast.Make("Login com Google cancelado.", ToastDuration.Short, 14).Show();
+        }
+        catch (GetCredentialException ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[GoogleSSO] Error: {ex}");
+            await Toast.Make("Login com Google falhou. Verifique se está conectado em uma conta google e tente novamente.", ToastDuration.Long, 14).Show();
         }
         catch (Exception ex)
         {
@@ -384,14 +390,8 @@ public partial class AuthPage : ContentPage
         label.TextDecorations = met ? TextDecorations.Strikethrough : TextDecorations.None;
     }
 
-    private bool IsPasswordValid(string pwd)
-    {
-        return pwd.Length >= 8
-            && pwd.Any(char.IsUpper)
-            && pwd.Any(char.IsLower)
-            && pwd.Any(char.IsDigit)
-            && pwd.Any(c => !char.IsLetterOrDigit(c));
-    }
+    // Same policy as the API (Pontuei.Shared ValidationUtils), so the app never accepts a password the server rejects.
+    private static bool IsPasswordValid(string pwd) => ValidationUtils.IsValidPassword(pwd);
 
     private void OnToggleRegisterPasswordTapped(object sender, TappedEventArgs e)
     {
@@ -487,7 +487,7 @@ public partial class AuthPage : ContentPage
             Password = password,
             ConfirmPassword = confirmPassword,
             UserAcceptedTerms = _termsAccepted,
-            UserPushNotificationsEnabled = false,
+            UserPushNotificationsEnabled = true,
             UserIsAdmin = false,
             UserEmailNotificationsEnabled = _emailNotificationsAccepted
         };
@@ -502,9 +502,10 @@ public partial class AuthPage : ContentPage
             _tempEmail = email;
             VerifyEmailAddressSpan.Text = email;
 
-            _ = TryRegisterPushTokenAsync();
-
             SwitchMode(AuthMode.VerifyEmail, animate: true);
+
+            // The account and its session exist now: register this device for push.
+            await RegisterFcmTokenAsync();
         }
         else
         {
@@ -516,27 +517,6 @@ public partial class AuthPage : ContentPage
             {
                 ShowFieldError(ConfirmPasswordFieldBorder, ConfirmPasswordError, response.ErrorMessage ?? "Falha ao realizar cadastro. Tente novamente.");
             }
-        }
-    }
-
-    private async Task TryRegisterPushTokenAsync()
-    {
-        try
-        {
-            PermissionStatus status = await Permissions.RequestAsync<Permissions.PostNotifications>();
-            if (status != PermissionStatus.Granted) return;
-
-            string? token = await CrossFirebaseCloudMessaging.Current.GetTokenAsync();
-            if (string.IsNullOrEmpty(token)) return;
-
-            await _authApi.UpdatePushTokenAsync(new UpdatePushNotificationTokenRequestDto
-            {
-                PushNotificationToken = token
-            });
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"[FCM] Push token registration failed: {ex.Message}");
         }
     }
 
@@ -793,31 +773,6 @@ public partial class AuthPage : ContentPage
         ClearFieldError(null, TermsError);
     }
 
-    private async Task<bool> RequestPushPermissionAsync()
-    {
-        PermissionStatus status = await Permissions.RequestAsync<Permissions.PostNotifications>();
-        return status == PermissionStatus.Granted;
-    }
-
-    private async Task RegisterFcmTokenAsync()
-    {
-        try
-        {
-            string? token = await CrossFirebaseCloudMessaging.Current.GetTokenAsync();
-            if (!string.IsNullOrEmpty(token))
-            {
-                await _authApi.UpdatePushTokenAsync(new UpdatePushNotificationTokenRequestDto
-                {
-                    PushNotificationToken = token
-                });
-            }
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"[FCM] Token registration failed: {ex}");
-        }
-    }
-
     private async Task StartCooldownAsync(Label label, string originalText, int seconds = 60)
     {
         label.IsEnabled = false;
@@ -833,4 +788,11 @@ public partial class AuthPage : ContentPage
         label.IsEnabled = true;
         label.TextColor = Color.FromArgb("#427A5B");
     }
+
+    /// <summary>
+    /// Asks for the notification permission (Android 13+) and registers this device for push
+    /// with the new session. Best effort: never blocks or fails the login flow.
+    /// </summary>
+    private Task RegisterFcmTokenAsync() =>
+        AuthService.RegisterPushTokenAsync(_authApi, requestPermission: true);
 }

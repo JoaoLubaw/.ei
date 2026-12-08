@@ -132,9 +132,18 @@
                                                           CommandParameter="{Binding .}" />
                                 </Border.GestureRecognizers>
 
-                                <Grid ColumnDefinitions="*, Auto" RowDefinitions="Auto, Auto" RowSpacing="4">
+                                <Grid ColumnDefinitions="Auto, *, Auto" RowDefinitions="Auto, Auto" RowSpacing="4" ColumnSpacing="10">
 
-                                    <Label Grid.Row="0" Grid.Column="0"
+                                    <!-- Program logo (shown when the program has one) -->
+                                    <Image Grid.Row="0" Grid.RowSpan="2" Grid.Column="0"
+                                           Source="{Binding ProgramLogo}"
+                                           IsVisible="{Binding HasProgramLogo}"
+                                           WidthRequest="36"
+                                           HeightRequest="36"
+                                           Aspect="AspectFit"
+                                           VerticalOptions="Center" />
+
+                                    <Label Grid.Row="0" Grid.Column="1"
                                            Text="{Binding Description}"
                                            FontFamily="PoppinsSemibold"
                                            FontAttributes="Bold"
@@ -142,20 +151,20 @@
                                            TextColor="#1A1A1A"
                                            LineBreakMode="TailTruncation" />
 
-                                    <Label Grid.Row="1" Grid.Column="0"
+                                    <Label Grid.Row="1" Grid.Column="1"
                                            Text="{Binding Store}"
                                            FontFamily="PoppinsRegular"
                                            FontSize="12"
                                            TextColor="#6B6B6B" />
 
-                                    <Label Grid.Row="0" Grid.Column="1"
+                                    <Label Grid.Row="0" Grid.Column="2"
                                            Text="{Binding FormattedPoints}"
                                            FontFamily="PoppinsSemibold"
                                            FontSize="14"
                                            TextColor="#3A6B4A"
                                            HorizontalOptions="End" />
 
-                                    <VerticalStackLayout Grid.Row="1" Grid.Column="1"
+                                    <VerticalStackLayout Grid.Row="1" Grid.Column="2"
                                                          HorizontalOptions="End"
                                                          Spacing="0">
                                         <Label Text="{Binding FormattedExpected}"
@@ -173,6 +182,16 @@
                         </DataTemplate>
                     </CollectionView.ItemTemplate>
                 </CollectionView>
+
+                <!-- PAGINAÇÃO -->
+                <Button Text="Carregar mais"
+                        IsVisible="{Binding HasMore}"
+                        Clicked="OnLoadMoreClicked"
+                        Margin="24,12,24,0"
+                        BackgroundColor="Transparent"
+                        TextColor="#3A6B4A"
+                        FontFamily="PoppinsSemibold"
+                        FontSize="14" />
 
                 <!-- LINK PARA TRANSAÇÕES PENDENTES -->
                 <Label Text="Ver transações aguardadas"

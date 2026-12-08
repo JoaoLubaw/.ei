@@ -84,13 +84,27 @@
                                                 CommandParameter="{x:Reference ProgramBorder}" />
                                         </Border.GestureRecognizers>
 
-                                        <ffimageloading:CachedImage
-                                            Source="{Binding LogoUrl}"
-                                            Aspect="AspectFit"
-                                            Margin="14"
-                                            HorizontalOptions="Center"
-                                            VerticalOptions="Center"
-                                            InputTransparent="True" />
+                                        <Grid InputTransparent="True">
+                                            <ffimageloading:CachedImage
+                                                Source="{Binding LogoUrl}"
+                                                IsVisible="{Binding HasLogo}"
+                                                Aspect="AspectFit"
+                                                Margin="14"
+                                                HorizontalOptions="Center"
+                                                VerticalOptions="Center" />
+
+                                            <!-- Programs without a logo (e.g. added by an admin) show their name -->
+                                            <Label
+                                                Text="{Binding Program.LoyaltyProgramName}"
+                                                IsVisible="{Binding ShowName}"
+                                                FontFamily="PoppinsSemibold"
+                                                FontSize="14"
+                                                TextColor="#3f3838"
+                                                HorizontalTextAlignment="Center"
+                                                HorizontalOptions="Center"
+                                                VerticalOptions="Center"
+                                                Margin="8" />
+                                        </Grid>
                                     </Border>
                                 </DataTemplate>
                             </CollectionView.ItemTemplate>
