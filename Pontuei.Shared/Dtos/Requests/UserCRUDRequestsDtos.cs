@@ -82,7 +82,7 @@ public class CreateUserRequestDto
     /// Returns <c>true</c> when all required fields are non-empty.
     /// </summary>
     public bool IsValid() =>
-        !string.IsNullOrWhiteSpace(UserName) &&
+        !string.IsNullOrWhiteSpace(UserName) && UserName.Trim().Length <= 100 &&
         !string.IsNullOrWhiteSpace(UserEmail) &&
         !string.IsNullOrWhiteSpace(Password) &&
         !string.IsNullOrWhiteSpace(ConfirmPassword) &&

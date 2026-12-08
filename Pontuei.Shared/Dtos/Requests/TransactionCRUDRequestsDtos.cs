@@ -4,6 +4,18 @@ using Pontuei.Shared.Enums;
 namespace Pontuei.Shared.Dtos.Requests;
 
 /// <summary>
+/// Upper bounds that mirror the database columns (varchar(256), numeric(12,2), smallint),
+/// so invalid input is rejected with 400 instead of failing in the database.
+/// </summary>
+public static class TransactionLimits
+{
+    public const int MaxTextLength = 256;
+    public const decimal MaxAmount = 9_999_999_999.99m;
+    public const decimal MaxPointsPerReal = 1_000m;
+    public const short MaxDeadlineDays = 3650;
+}
+
+/// <summary>
 /// Payload for registering a new loyalty-points transaction.
 /// Matches the "Criar nova transação" screen fields:
 /// description, store, total value, purchase date, item receipt date,
@@ -85,11 +97,13 @@ public class CreateTransactionRequestDto
     /// Returns <c>true</c> when all required fields are present and value is positive.
     /// </summary>
     public bool IsValid() =>
-        !string.IsNullOrWhiteSpace(TransactionDescription) &&
-        !string.IsNullOrWhiteSpace(TransactionStore) &&
-        TransactionTotalValue > 0 &&
-        TransactionPointsPerReal > 0 &&
-        TransactionReceiptDeadlineDays > 0 &&
+        !string.IsNullOrWhiteSpace(TransactionDescription) && TransactionDescription.Trim().Length <= TransactionLimits.MaxTextLength &&
+        !string.IsNullOrWhiteSpace(TransactionStore) && TransactionStore.Trim().Length <= TransactionLimits.MaxTextLength &&
+        TransactionTotalValue > 0 && TransactionTotalValue <= TransactionLimits.MaxAmount &&
+        TransactionPointsPerReal > 0 && TransactionPointsPerReal <= TransactionLimits.MaxPointsPerReal &&
+        TransactionTotalValue * TransactionPointsPerReal <= TransactionLimits.MaxAmount &&
+        TransactionReceiptDeadlineDays > 0 && TransactionReceiptDeadlineDays <= TransactionLimits.MaxDeadlineDays &&
+        (!TransactionItemReceiptDate.HasValue || TransactionItemReceiptDate.Value >= TransactionPurchaseDate) &&
         LoyaltyProgramId > 0;
 }
 
@@ -155,11 +169,11 @@ public class UpdateTransactionRequestDto
     /// Fields left <c>null</c> are considered unchanged and are not validated.
     /// </summary>
     public bool IsValid() =>
-        (TransactionDescription is null || !string.IsNullOrWhiteSpace(TransactionDescription)) &&
-        (TransactionStore is null || !string.IsNullOrWhiteSpace(TransactionStore)) &&
-        (!TransactionTotalValue.HasValue || TransactionTotalValue.Value > 0) &&
-        (!TransactionPointsPerReal.HasValue || TransactionPointsPerReal.Value > 0) &&
-        (!TransactionReceiptDeadlineDays.HasValue || TransactionReceiptDeadlineDays.Value > 0) &&
+        (TransactionDescription is null || (!string.IsNullOrWhiteSpace(TransactionDescription) && TransactionDescription.Trim().Length <= TransactionLimits.MaxTextLength)) &&
+        (TransactionStore is null || (!string.IsNullOrWhiteSpace(TransactionStore) && TransactionStore.Trim().Length <= TransactionLimits.MaxTextLength)) &&
+        (!TransactionTotalValue.HasValue || (TransactionTotalValue.Value > 0 && TransactionTotalValue.Value <= TransactionLimits.MaxAmount)) &&
+        (!TransactionPointsPerReal.HasValue || (TransactionPointsPerReal.Value > 0 && TransactionPointsPerReal.Value <= TransactionLimits.MaxPointsPerReal)) &&
+        (!TransactionReceiptDeadlineDays.HasValue || (TransactionReceiptDeadlineDays.Value > 0 && TransactionReceiptDeadlineDays.Value <= TransactionLimits.MaxDeadlineDays)) &&
         (!LoyaltyProgramId.HasValue || LoyaltyProgramId.Value > 0);
 }
 /// <summary>

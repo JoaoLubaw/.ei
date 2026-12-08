@@ -23,7 +23,7 @@ public static partial class ValidationUtils
     // Validates an email address format
     public static bool IsValidEmail(string? email)
     {
-        if (string.IsNullOrEmpty(email))
+        if (string.IsNullOrEmpty(email) || email.Length > 254)
         {
             return false;
         }
@@ -65,6 +65,15 @@ public static partial class ValidationUtils
     {
         int number = RandomNumberGenerator.GetInt32(0, 1000000);
         return number.ToString("D6");
+    }
+
+    /// <summary>
+    /// Generates a URL-safe random token with 256 bits of entropy.
+    /// </summary>
+    public static string GenerateSecureToken()
+    {
+        byte[] bytes = RandomNumberGenerator.GetBytes(32);
+        return Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 
     /// <summary>
