@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Runtime.CompilerServices;
+using CommunityToolkit.Maui;
 using CommunityToolkit.Maui.Alerts;
 using CommunityToolkit.Maui.Core;
 using CommunityToolkit.Maui.Extensions;
@@ -17,7 +18,7 @@ namespace Pontuei.App.Views;
 
 public enum TransactionDetailMode { Create, View, Edit }
 
-public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, IQueryAttributable
+public partial class TransactionDetailPage : BasePage, IQueryAttributable
 {
     private CancellationTokenSource? _holdCts;
     private bool _isIncrementing;
@@ -47,9 +48,20 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
     // A lista que guarda o estado dos até 6 arquivos
     private List<MediaSlotModel> _mediaSlots = new();
 
-    public new event PropertyChangedEventHandler? PropertyChanged;
-    private void OnPropertyChanged([CallerMemberName] string? name = null)
-        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    /// <summary>Shown under the folder icon: how many files are attached (or how to add some).</summary>
+    public string MediaSummaryText
+    {
+        get
+        {
+            int count = _mediaSlots.Count(s => !s.IsDeleted);
+            return count switch
+            {
+                0 => "Adicionar comprovantes",
+                1 => "1 arquivo",
+                _ => $"{count} arquivos"
+            };
+        }
+    }
 
     public string Description { get => _description; set { _description = value; OnPropertyChanged(); } }
     public string Store { get => _store; set { _store = value; OnPropertyChanged(); } }
@@ -148,6 +160,7 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
         if (query.TryGetValue("updatedMediaSlots", out var slotsObj) && slotsObj is List<MediaSlotModel> updatedSlots)
         {
             _mediaSlots = updatedSlots;
+            OnPropertyChanged(nameof(MediaSummaryText));
         }
 
         // 2. Guarda o transactionId para carregar em OnAppearing (evita race condition:
@@ -199,7 +212,7 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
     protected override async void OnAppearing()
     {
         base.OnAppearing();
-        await BottomNav.SetActiveTab(Controls.BottomNavBar.NavTab.Details, animate: false);
+        BottomNav.SetActiveTab(Controls.BottomNavBar.NavTab.Details);
 
         // Carrega a transação da API aqui, onde async/await funciona corretamente.
         // ApplyQueryAttributes (sync) apenas guardou o ID em _pendingTransactionId.
@@ -308,6 +321,7 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
                 FileName = Path.GetFileName(m.TransactionMediaFileUrl ?? string.Empty)
             })
             .ToList();
+        OnPropertyChanged(nameof(MediaSummaryText));
 
         OnPropertyChanged(nameof(FormattedPurchaseDate));
         NotifyDateDisplayChanged();
@@ -498,12 +512,13 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
     private async Task<DateOnly?> PickDateAsync(DateOnly current)
     {
         var popup = new CalendarPopup(current);
-        var popupResult = await this.ShowPopupAsync<object>(popup);
+        // No toolkit frame/shadow around it: the calendar draws its own rounded card.
+        var popupResult = await this.ShowPopupAsync<object>(popup, new PopupOptions { Shape = null, Shadow = null });
         if (popupResult?.Result is DateOnly pickedDate) return pickedDate;
         return null;
     }
 
-    private void OnTotalValueTextChanged(object sender, TextChangedEventArgs e)
+    private void OnTotalValueTextChanged(object? sender, TextChangedEventArgs e)
     {
         if (sender is not Entry entry) return;
 
@@ -582,7 +597,7 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
 
     private async void OnDeleteTapped(object sender, TappedEventArgs e)
     {
-        bool confirm = await DisplayAlert("Excluir", "Tem certeza que deseja excluir esta transação?", "Excluir", "Cancelar");
+        bool confirm = await DisplayAlertAsync("Excluir", "Tem certeza que deseja excluir esta transação?", "Excluir", "Cancelar");
         if (!confirm) return;
 
         var userId = AuthService.CurrentUserId;
@@ -707,7 +722,7 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
         await Shell.Current.GoToAsync("..");
     }
 
-    private void OnPointsTextChanged(object sender, TextChangedEventArgs e)
+    private void OnPointsTextChanged(object? sender, TextChangedEventArgs e)
     {
         // Se a mudança foi feita pelo código (botão +/-), ignora
         if (_isInternalUpdate) return;
@@ -926,7 +941,7 @@ public partial class TransactionDetailPage : BasePage, INotifyPropertyChanged, I
         ClearFieldError(ProgramSelectorBorder, ProgramError);
     }
 
-    private void OnFieldTextChanged(object sender, TextChangedEventArgs e)
+    private void OnFieldTextChanged(object? sender, TextChangedEventArgs e)
     {
         if (sender == DescriptionEntry)
             ClearFieldError(DescriptionBorder, DescriptionError);

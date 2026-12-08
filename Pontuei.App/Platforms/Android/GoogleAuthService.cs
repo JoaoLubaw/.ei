@@ -29,7 +29,8 @@ public static class GoogleAuthService
 
         // CORREÇÃO 2: Utilizar ContextCompat para pegar o MainExecutor de forma segura
         // Isso evita o erro de colisão de namespace com "Pontuei.App"
-        var mainExecutor = ContextCompat.GetMainExecutor(activity);
+        var mainExecutor = ContextCompat.GetMainExecutor(activity)
+            ?? throw new InvalidOperationException("Main executor unavailable.");
 
         credentialManager.GetCredentialAsync(
                     activity,
@@ -51,7 +52,7 @@ public static class GoogleAuthService
             _tcs = tcs;
         }
 
-        public void OnResult(Java.Lang.Object result)
+        public void OnResult(Java.Lang.Object? result)
         {
             if (result is not GetCredentialResponse response)
             {

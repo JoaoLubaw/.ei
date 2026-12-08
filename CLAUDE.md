@@ -65,7 +65,7 @@ CI builds the Android APK inside Docker (`Pontuei.App/Build/Android/Dockerfile`)
 ### CI/CD
 
 - `.github/workflows/api-deploy.yml` — on push to `main`/`develop` (when `Pontuei.Api`, `Pontuei.Shared`, `database`, or the compose files change): builds/pushes the API Docker image (Release) to GHCR. **Only `main` deploys**, via SSH (`docker compose up -d --no-deps pontuei-api` with the new image). `develop` just publishes its image: there is a single server and the containers have fixed names, so a develop deploy would replace production. The SSH deploy only swaps the API image — changes to compose files, the Caddyfile or `database/` must be copied to the server and applied by hand.
-- `.github/workflows/app-distribute.yml` — on push to `main` (or manual dispatch): builds the Android APK via Docker and distributes it through Firebase App Distribution.
+- `.github/workflows/app-distribute.yml` — on push to `main` (or manual dispatch): builds the Android APK via Docker and distributes it through Firebase App Distribution. App version: `ApplicationDisplayVersion` in `Pontuei.App.csproj` (semver, bumped by hand per release); the build number (`ApplicationVersion`, Android versionCode) is the GitHub run number, passed as the `APP_BUILD_NUMBER` build arg (1 for local builds).
 
 ## Architecture
 

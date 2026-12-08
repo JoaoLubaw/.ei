@@ -8,7 +8,6 @@ using Plugin.Firebase.Core.Platforms.Android;
 
 
 using Microsoft.Extensions.Logging;
-using PanCardView;
 using Pontuei.App.Services;
 using Pontuei.App.Services.Api;
 using Pontuei.App.Views;
@@ -27,17 +26,16 @@ public static class MauiProgram
         builder
             .UseMauiApp<App>()
             .UseFFImageLoading()
-            .UseCardsView()
             .UseMauiCommunityToolkit()
             .ConfigureFonts(fonts =>
             {
-                fonts.AddFont("Poppins/poppinsRegular.ttf", "PoppinsRegular");
-                fonts.AddFont("Poppins/poppinsSemibold.ttf", "PoppinsSemibold");
-                fonts.AddFont("Poppins/poppinsBold.ttf", "PoppinsBold");
+                fonts.AddFont("poppinsRegular.ttf", "PoppinsRegular");
+                fonts.AddFont("poppinsSemibold.ttf", "PoppinsSemibold");
+                fonts.AddFont("poppinsBold.ttf", "PoppinsBold");
 
-                fonts.AddFont("BricolageGrotesque/BricolageGrotesqueRegular.otf", "BricolageGrotesqueRegular");
-                fonts.AddFont("BricolageGrotesque/BricolageGrotesqueBold.otf", "BricolageGrotesqueBold");
-                fonts.AddFont("BricolageGrotesque/BricolageGrotesqueLight.otf", "BricolageGrotesqueLight");
+                fonts.AddFont("BricolageGrotesqueRegular.otf", "BricolageGrotesqueRegular");
+                fonts.AddFont("BricolageGrotesqueBold.otf", "BricolageGrotesqueBold");
+                fonts.AddFont("BricolageGrotesqueLight.otf", "BricolageGrotesqueLight");
             })
             .ConfigureLifecycleEvents(events =>
                         {

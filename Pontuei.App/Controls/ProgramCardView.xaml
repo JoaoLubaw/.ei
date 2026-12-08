@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Card de programa da home (frente e o de trás da pilha usam o mesmo visual).
+     Sem gestos aqui: o toque/arrasto é tratado pela camada de toque da HomePage. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:views="clr-namespace:Pontuei.App.Views"
+             xmlns:ffimageloading="clr-namespace:FFImageLoading.Maui;assembly=FFImageLoading.Maui"
+             x:Class="Pontuei.App.Controls.ProgramCardView"
+             x:DataType="views:DashboardCardItem">
+
+    <Border HeightRequest="200"
+            StrokeThickness="0"
+            Padding="24,20">
+        <Border.StrokeShape>
+            <RoundRectangle CornerRadius="24" />
+        </Border.StrokeShape>
+        <Border.Shadow>
+            <Shadow Brush="Black" Offset="0,12" Radius="15" Opacity="0.3" />
+        </Border.Shadow>
+        <Border.Background>
+            <RadialGradientBrush Center="0.5,0.5" Radius="0.85">
+                <GradientStop Color="{Binding SecondaryColor}" Offset="0.0" />
+                <GradientStop Color="{Binding PrimaryColor}" Offset="1.0" />
+            </RadialGradientBrush>
+        </Border.Background>
+
+        <Grid RowDefinitions="Auto, *, Auto">
+
+            <!-- Row 0: botão olho (o toque é detectado pela HomePage) -->
+            <Border Grid.Row="0"
+                    HorizontalOptions="End"
+                    VerticalOptions="Start"
+                    WidthRequest="36"
+                    HeightRequest="36"
+                    BackgroundColor="{Binding EyeBackgroundColor}"
+                    StrokeThickness="0">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="18" />
+                </Border.StrokeShape>
+                <Grid>
+                    <Image Source="eye.svg"
+                           WidthRequest="18"
+                           HeightRequest="18"
+                           Aspect="AspectFit"
+                           HorizontalOptions="Center"
+                           VerticalOptions="Center"
+                           IsVisible="{Binding IsEyeOpenVisible}" />
+                    <Image Source="eye_crossed.svg"
+                           WidthRequest="18"
+                           HeightRequest="18"
+                           Aspect="AspectFit"
+                           HorizontalOptions="Center"
+                           VerticalOptions="Center"
+                           IsVisible="{Binding IsEyeClosedVisible}" />
+                </Grid>
+            </Border>
+
+            <!-- Row 1: pontos -->
+            <VerticalStackLayout Grid.Row="1"
+                                 VerticalOptions="Center"
+                                 HorizontalOptions="Center"
+                                 Spacing="2">
+                <Label Text="{Binding FormattedPoints}"
+                       TextColor="{Binding ContentColor}"
+                       FontFamily="BricolageGrotesqueBold"
+                       FontSize="42"
+                       HorizontalOptions="Center" />
+                <Label Text="Pontos a receber"
+                       TextColor="{Binding SubtleContentColor}"
+                       FontFamily="PoppinsRegular"
+                       FontSize="14"
+                       HorizontalOptions="Center" />
+            </VerticalStackLayout>
+
+            <!-- Row 2: logo ou nome -->
+            <Grid Grid.Row="2" VerticalOptions="End">
+                <ffimageloading:CachedImage Source="{Binding LogoUrl}"
+                                            HeightRequest="32"
+                                            WidthRequest="90"
+                                            Aspect="AspectFit"
+                                            HorizontalOptions="Center"
+                                            VerticalOptions="End"
+                                            IsVisible="{Binding HasLogo}" />
+                <Label Text="{Binding ProgramName}"
+                       TextColor="{Binding ContentColor}"
+                       FontFamily="PoppinsSemibold"
+                       FontSize="16"
+                       HorizontalOptions="Center"
+                       VerticalOptions="End"
+                       IsVisible="{Binding ShowProgramName}" />
+            </Grid>
+        </Grid>
+    </Border>
+</ContentView>

@@ -47,7 +47,7 @@ public class MainActivity : MauiAppCompatActivity
         // Foreground notifications shown by Plugin.Firebase use this channel too.
         FirebaseCloudMessagingImplementation.ChannelId = NotificationChannelId;
 
-        if (Build.VERSION.SdkInt < BuildVersionCodes.O)
+        if (!OperatingSystem.IsAndroidVersionAtLeast(26))
             return;
 
         if (GetSystemService(NotificationService) is not NotificationManager manager)

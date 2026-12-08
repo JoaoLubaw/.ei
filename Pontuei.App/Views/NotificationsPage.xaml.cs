@@ -9,7 +9,7 @@ using Pontuei.Shared.Dtos.Requests;
 
 namespace Pontuei.App.Views;
 
-public partial class NotificationsPage : BasePage, INotifyPropertyChanged
+public partial class NotificationsPage : BasePage
 {
     private readonly NotificationApiService _notificationApi;
 
@@ -39,10 +39,6 @@ public partial class NotificationsPage : BasePage, INotifyPropertyChanged
         set { _hasUnread = value; OnPropertyChanged(); }
     }
 
-    public event PropertyChangedEventHandler? PropertyChanged;
-    private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
-        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-
     // ── Construtor ────────────────────────────────────────────────────────
     public NotificationsPage(NotificationApiService notificationApi)
     {
@@ -55,7 +51,7 @@ public partial class NotificationsPage : BasePage, INotifyPropertyChanged
     protected override async void OnAppearing()
     {
         base.OnAppearing();
-        BottomNav.SetActiveTab(Controls.BottomNavBar.NavTab.Notifications, animate: false);
+        BottomNav.SetActiveTab(Controls.BottomNavBar.NavTab.Notifications);
 
         // Carrega as notificações reais da API toda vez que a tela abrir
         await LoadNotificationsAsync();
@@ -190,6 +186,7 @@ public sealed class NotificationItem : INotifyPropertyChanged
     public Guid? TransactionId { get; init; }
     public required string Message { get; init; }
     public required decimal Points { get; init; }
+    public DateTime CreatedAt { get; init; }
 
     private bool _isRead;
     public bool IsRead
@@ -208,6 +205,20 @@ public sealed class NotificationItem : INotifyPropertyChanged
     public string FormattedPoints =>
         $"{Points.ToString("N0", CultureInfo.GetCultureInfo("pt-BR"))} pts";
 
+    /// <summary>"Hoje, 14:05", "Ontem, 09:12" or "03/12/2026" (device local time).</summary>
+    public string FormattedDate
+    {
+        get
+        {
+            if (CreatedAt == default) return string.Empty;
+            DateTime local = CreatedAt.Kind == DateTimeKind.Local ? CreatedAt : DateTime.SpecifyKind(CreatedAt, DateTimeKind.Utc).ToLocalTime();
+            CultureInfo ptBr = CultureInfo.GetCultureInfo("pt-BR");
+            if (local.Date == DateTime.Today) return $"Hoje, {local.ToString("HH:mm", ptBr)}";
+            if (local.Date == DateTime.Today.AddDays(-1)) return $"Ontem, {local.ToString("HH:mm", ptBr)}";
+            return local.ToString("dd/MM/yyyy", ptBr);
+        }
+    }
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     // Factory method para converter o DTO que vem da API no modelo da tela
@@ -219,6 +230,7 @@ public sealed class NotificationItem : INotifyPropertyChanged
             TransactionId = dto.TransactionId,
             Message = dto.NotificationMessage ?? "Você tem uma nova notificação.",
             Points = dto.NotificationPointsAmount ?? 0,
+            CreatedAt = dto.NotificationCreatedAt,
             IsRead = dto.NotificationIsRead
         };
     }

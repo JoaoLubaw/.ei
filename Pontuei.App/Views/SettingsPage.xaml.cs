@@ -6,7 +6,7 @@ using Pontuei.Shared.Dtos.Requests;
 
 namespace Pontuei.App.Views;
 
-public partial class SettingsPage : BasePage, INotifyPropertyChanged
+public partial class SettingsPage : BasePage
 {
     private string _userName = string.Empty;
     private string _userEmail = string.Empty;
@@ -77,8 +77,7 @@ public partial class SettingsPage : BasePage, INotifyPropertyChanged
 
     public Color AlterarSenhaButtonColor => IsChangingPassword ? Color.FromArgb("#3f3838") : Color.FromArgb("#615454");
 
-    public new event PropertyChangedEventHandler? PropertyChanged;
-    protected new void OnPropertyChanged([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    public string AppVersionText => $"Versão {AppInfo.Current.VersionString} (build {AppInfo.Current.BuildString})";
 
     private readonly AuthApiService _authApi;
     private readonly UserApiService _userApi;
@@ -98,7 +97,7 @@ public partial class SettingsPage : BasePage, INotifyPropertyChanged
     protected override async void OnAppearing()
     {
         base.OnAppearing();
-        BottomNav.SetActiveTab(Controls.BottomNavBar.NavTab.Settings, animate: false);
+        BottomNav.SetActiveTab(Controls.BottomNavBar.NavTab.Settings);
         await LoadUserAsync();
     }
 
@@ -436,7 +435,7 @@ public partial class SettingsPage : BasePage, INotifyPropertyChanged
 
     private async void OnLogoutClicked(object sender, EventArgs e)
     {
-        bool confirm = await DisplayAlert("Sair", "Tem certeza que deseja sair da sua conta?", "Sim", "Cancelar");
+        bool confirm = await DisplayAlertAsync("Sair", "Tem certeza que deseja sair da sua conta?", "Sim", "Cancelar");
 
         if (confirm)
         {

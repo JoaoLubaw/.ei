@@ -38,6 +38,7 @@ jobs:
                   MAUI_STORAGE_BASE_URL: ${{ secrets.MAUI_STORAGE_BASE_URL }}
                   MAUI_GOOGLE_WEB_CLIENT_ID: ${{ secrets.MAUI_GOOGLE_WEB_CLIENT_ID }}
                   GOOGLE_SERVICES_BASE64: ${{ secrets.GOOGLE_SERVICES_BASE64 }}
+                  APP_BUILD_NUMBER: ${{ github.run_number }}
               run: |
                   docker build \
                     --file ./Pontuei.App/Build/Android/Dockerfile \
@@ -45,6 +46,7 @@ jobs:
                     --build-arg MAUI_STORAGE_BASE_URL \
                     --build-arg MAUI_GOOGLE_WEB_CLIENT_ID \
                     --build-arg GOOGLE_SERVICES_BASE64 \
+                    --build-arg APP_BUILD_NUMBER \
                     --target export \
                     --output type=local,dest=./dist/app \
                     .

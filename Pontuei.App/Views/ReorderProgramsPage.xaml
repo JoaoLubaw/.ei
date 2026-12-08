@@ -2,6 +2,7 @@
 <views:BasePage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="Pontuei.App.Views.ReorderProgramsPage"
+             x:DataType="views:ReorderProgramsPage"
              xmlns:views="clr-namespace:Pontuei.App.Views"
              xmlns:local="clr-namespace:Pontuei.App.Views"
              Shell.NavBarIsVisible="False"
@@ -16,7 +17,7 @@
                            HorizontalOptions="Center"
                            ZIndex="10" />
 
-<ScrollView VerticalScrollBarVisibility="Never"
+        <ScrollView VerticalScrollBarVisibility="Never"
                     Padding="0,0,0,110"
                     IsVisible="{Binding IsNotLoading}">
             <VerticalStackLayout Spacing="0" Padding="24,56,24,24">
@@ -40,7 +41,7 @@
                                 <DropGestureRecognizer AllowDrop="True" Drop="OnDrop" />
                             </Border.GestureRecognizers>
 
-                            <AbsoluteLayout>
+                            <AbsoluteLayout x:DataType="local:ReorderProgramItem">
                                 <Border AbsoluteLayout.LayoutFlags="All" AbsoluteLayout.LayoutBounds="0,0,1,1" StrokeThickness="0">
                                     <Border.StrokeShape>
                                         <RoundRectangle CornerRadius="24" />
@@ -55,7 +56,7 @@
 
                                 <Grid AbsoluteLayout.LayoutFlags="All" AbsoluteLayout.LayoutBounds="0,0,1,1">
                                     <Image Source="{Binding LogoUrl}" HeightRequest="40" Aspect="AspectFit" HorizontalOptions="Center" VerticalOptions="Center" IsVisible="{Binding HasLogo}" />
-                                    <Label Text="{Binding Name}" TextColor="White" FontFamily="PoppinsSemibold" FontAttributes="Bold" FontSize="20" HorizontalOptions="Center" VerticalOptions="Center" IsVisible="{Binding ShowProgramName}" />
+                                    <Label Text="{Binding Name}" TextColor="White" FontFamily="PoppinsSemibold" FontSize="20" HorizontalOptions="Center" VerticalOptions="Center" IsVisible="{Binding ShowProgramName}" />
 
                                     <Border BackgroundColor="White" WidthRequest="24" HeightRequest="24" HorizontalOptions="End" VerticalOptions="Start" Margin="16" StrokeThickness="0">
                                         <Border.StrokeShape>
@@ -68,7 +69,7 @@
                         </Border>
                     </ContentView>
 
-                    <Grid ColumnDefinitions="*,*" ColumnSpacing="16" Margin="0,0,0,24">
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="16" Margin="0,0,0,24" IsVisible="{Binding HasPosition2}">
 
                         <ContentView x:Name="CardPos2" Grid.Column="0" IsVisible="{Binding HasPosition2}">
                             <Border BindingContext="{Binding Position2}" HeightRequest="100" StrokeThickness="0" Padding="0">
@@ -83,7 +84,7 @@
                                     <DropGestureRecognizer AllowDrop="True" Drop="OnDrop" />
                                 </Border.GestureRecognizers>
 
-                                <AbsoluteLayout>
+                                <AbsoluteLayout x:DataType="local:ReorderProgramItem">
                                     <Border AbsoluteLayout.LayoutFlags="All" AbsoluteLayout.LayoutBounds="0,0,1,1" StrokeThickness="0">
                                         <Border.StrokeShape>
                                             <RoundRectangle CornerRadius="16" />
@@ -98,7 +99,7 @@
 
                                     <Grid AbsoluteLayout.LayoutFlags="All" AbsoluteLayout.LayoutBounds="0,0,1,1">
                                         <Image Source="{Binding LogoUrl}" HeightRequest="24" Aspect="AspectFit" HorizontalOptions="Center" VerticalOptions="Center" IsVisible="{Binding HasLogo}" />
-                                        <Label Text="{Binding Name}" TextColor="White" FontFamily="PoppinsSemibold" FontAttributes="Bold" FontSize="14" HorizontalOptions="Center" VerticalOptions="Center" IsVisible="{Binding ShowProgramName}" />
+                                        <Label Text="{Binding Name}" TextColor="White" FontFamily="PoppinsSemibold" FontSize="14" HorizontalOptions="Center" VerticalOptions="Center" IsVisible="{Binding ShowProgramName}" />
                                         <Border BackgroundColor="White" WidthRequest="16" HeightRequest="16" HorizontalOptions="End" VerticalOptions="Start" Margin="8" StrokeThickness="0">
                                             <Border.StrokeShape>
                                                 <RoundRectangle CornerRadius="8" />
@@ -123,7 +124,7 @@
                                     <DropGestureRecognizer AllowDrop="True" Drop="OnDrop" />
                                 </Border.GestureRecognizers>
 
-                                <AbsoluteLayout>
+                                <AbsoluteLayout x:DataType="local:ReorderProgramItem">
                                     <Border AbsoluteLayout.LayoutFlags="All" AbsoluteLayout.LayoutBounds="0,0,1,1" StrokeThickness="0">
                                         <Border.StrokeShape>
                                             <RoundRectangle CornerRadius="16" />
@@ -138,7 +139,7 @@
 
                                     <Grid AbsoluteLayout.LayoutFlags="All" AbsoluteLayout.LayoutBounds="0,0,1,1">
                                         <Image Source="{Binding LogoUrl}" HeightRequest="28" Aspect="AspectFit" HorizontalOptions="Center" VerticalOptions="Center" IsVisible="{Binding HasLogo}" />
-                                        <Label Text="{Binding Name}" TextColor="White" FontFamily="PoppinsSemibold" FontAttributes="Bold" FontSize="14" HorizontalOptions="Center" VerticalOptions="Center" IsVisible="{Binding ShowProgramName}" />
+                                        <Label Text="{Binding Name}" TextColor="White" FontFamily="PoppinsSemibold" FontSize="14" HorizontalOptions="Center" VerticalOptions="Center" IsVisible="{Binding ShowProgramName}" />
                                         <Border BackgroundColor="White" WidthRequest="16" HeightRequest="16" HorizontalOptions="End" VerticalOptions="Start" Margin="8" StrokeThickness="0">
                                             <Border.StrokeShape>
                                                 <RoundRectangle CornerRadius="8" />

@@ -245,6 +245,27 @@ public class TransactionService : ITransactionService
                 == overdue);
         }
 
+        if (filters.IsClosed == true)
+        {
+            // History: closed transactions, most recently closed first.
+            query = query
+                .Where(t => t.TransactionStatus == TransactionStatus.Received || t.TransactionStatus == TransactionStatus.Disputed)
+                .OrderByDescending(t => t.TransactionStatusUpdatedAt)
+                .ThenByDescending(t => t.TransactionPurchaseDate);
+        }
+
+        if (filters.ReceivedLate.HasValue)
+        {
+            // Credited after the deadline (same deadline rule as Transaction.Deadline, in SQL).
+            bool late = filters.ReceivedLate.Value;
+
+            query = query.Where(t =>
+                t.TransactionStatus == TransactionStatus.Received &&
+                ((t.TransactionStatusUpdatedAt != null &&
+                  t.TransactionStatusUpdatedAt > (t.TransactionItemReceiptDate ?? t.TransactionPurchaseDate).AddDays(t.TransactionReceiptDeadlineDays))
+                 == late));
+        }
+
         return query;
     }
 

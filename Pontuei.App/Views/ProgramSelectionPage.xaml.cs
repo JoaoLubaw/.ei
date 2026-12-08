@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using Pontuei.App.Controls;
 using Pontuei.App.Services;
 using Pontuei.App.Services.Api;
 using Pontuei.Shared.Dtos.Objects;
@@ -95,14 +96,11 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
     // ── Coleção bindada ───────────────────────────────────────────────────
     public ObservableCollection<ProgramSelectItem> ProgramItems { get; } = [];
 
-    public event PropertyChangedEventHandler? PropertyChanged;
-    private void OnPropertyChanged([CallerMemberName] string? name = null)
-        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
-
     // ── Construtor ────────────────────────────────────────────────────────
     public ProgramSelectionPage(LoyaltyProgramsApiService loyaltyProgramsApi)
     {
         InitializeComponent();
+        BindingContext = this;
         _loyaltyProgramsApi = loyaltyProgramsApi;
     }
 
@@ -159,9 +157,6 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
 
         OtherOptionLabel = "Outro";
         IsHeaderVisible = true;
-
-        BindingContext = null;
-        BindingContext = this;
     }
 
     // ════════════════════════════════════════════════════════════════════════
@@ -256,9 +251,9 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
     // SELEÇÃO DE PROGRAMAS
     // ════════════════════════════════════════════════════════════════════════
 
-    private async void OnProgramTapped(object? sender, TappedEventArgs e)
+    private void OnProgramTapped(object? sender, TappedEventArgs e)
     {
-        if (e.Parameter is not Border border) return;
+        if (sender is not Border border) return;
         if (border.BindingContext is not ProgramSelectItem item) return;
 
         // Filter e Assign: seleção única
@@ -281,8 +276,7 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
             item.IsSelected = true;
             _selectionOrder.Add(item);
 
-            await border.ScaleTo(0.92, 100, Easing.CubicOut);
-            await border.ScaleTo(1.0, 150, Easing.SpringOut);
+            _ = border.PressAsync();
         }
         else
         {

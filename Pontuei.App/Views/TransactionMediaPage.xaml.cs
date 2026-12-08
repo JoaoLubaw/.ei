@@ -11,9 +11,10 @@ using Pontuei.App.Services;
 
 namespace Pontuei.App.Views;
 
-public partial class TransactionMediaPage : BasePage, INotifyPropertyChanged, IQueryAttributable
+public partial class TransactionMediaPage : BasePage, IQueryAttributable
 {
     private const long MaxFileSizeBytes = 10 * 1024 * 1024;
+    private const int MaxFiles = 6;
 
     private bool _isReadOnly;
     private List<MediaSlotModel> _allSlots = new();
@@ -24,6 +25,7 @@ public partial class TransactionMediaPage : BasePage, INotifyPropertyChanged, IQ
     // Mostra na tela apenas os arquivos que não foram marcados para exclusão
     public ObservableCollection<MediaSlotModel> ActiveSlots { get; set; } = new();
 
+    /// <summary>Remove mode: shows the trash button on each file (toggled by the pen).</summary>
     private bool _isEditModeActive;
     public bool IsEditModeActive
     {
@@ -32,7 +34,8 @@ public partial class TransactionMediaPage : BasePage, INotifyPropertyChanged, IQ
         {
             _isEditModeActive = value;
             OnPropertyChanged();
-            OnPropertyChanged(nameof(CanAddMedia));
+            foreach (MediaSlotModel slot in _allSlots)
+                slot.ShowRemove = value && IsEditable;
         }
     }
 
@@ -41,10 +44,24 @@ public partial class TransactionMediaPage : BasePage, INotifyPropertyChanged, IQ
         IsEditModeActive = !IsEditModeActive;
     }
 
-    public bool ShowPenIcon => !IsReadOnly;
+    private bool HasMedia => ActiveSlots.Count > 0;
 
-    // Modifique o CanAddMedia para exigir que a canetinha tenha sido ativada
-    public bool CanAddMedia => IsEditable && IsEditModeActive && ActiveSlots.Count < 6;
+    // Adding never needs the pen: the "+" is there whenever the transaction is editable.
+    public bool CanAddMedia => IsEditable && ActiveSlots.Count < MaxFiles;
+    public bool ShowEmptyAddTile => IsEditable && !HasMedia;
+    public bool ShowAddButton => CanAddMedia && HasMedia;
+    public bool ShowEmptyReadOnly => IsReadOnly && !HasMedia;
+    public bool ShowPenIcon => IsEditable && HasMedia;
+
+    private void NotifyMediaStateChanged()
+    {
+        if (!HasMedia) IsEditModeActive = false;
+        OnPropertyChanged(nameof(CanAddMedia));
+        OnPropertyChanged(nameof(ShowEmptyAddTile));
+        OnPropertyChanged(nameof(ShowAddButton));
+        OnPropertyChanged(nameof(ShowEmptyReadOnly));
+        OnPropertyChanged(nameof(ShowPenIcon));
+    }
 
     public TransactionMediaPage()
     {
@@ -80,7 +97,7 @@ public partial class TransactionMediaPage : BasePage, INotifyPropertyChanged, IQ
     protected override void OnAppearing()
     {
         base.OnAppearing();
-        BottomNav.SetActiveTab(Controls.BottomNavBar.NavTab.Details, animate: false);
+        BottomNav.SetActiveTab(Controls.BottomNavBar.NavTab.Details);
 
         OnPropertyChanged(nameof(IsEditable));
         OnPropertyChanged(nameof(IsReadOnly));
@@ -93,14 +110,15 @@ public partial class TransactionMediaPage : BasePage, INotifyPropertyChanged, IQ
         ActiveSlots.Clear();
         foreach (var slot in _allSlots.Where(s => !s.IsDeleted))
         {
+            slot.ShowRemove = IsEditModeActive && IsEditable;
             ActiveSlots.Add(slot);
         }
-        OnPropertyChanged(nameof(CanAddMedia));
+        NotifyMediaStateChanged();
     }
 
     private async void OnAddMediaTapped(object sender, TappedEventArgs e)
     {
-        if (!IsEditable || ActiveSlots.Count >= 6) return;
+        if (!CanAddMedia) return;
 
         try
         {
@@ -122,16 +140,16 @@ public partial class TransactionMediaPage : BasePage, INotifyPropertyChanged, IQ
             {
                 foreach (var result in results)
                 {
-                    if (ActiveSlots.Count >= 6)
+                    if (ActiveSlots.Count >= MaxFiles)
                     {
-                        await DisplayAlert("Limite", "Você atingiu o limite máximo de 6 mídias.", "OK");
+                        await DisplayAlertAsync("Limite", "Você atingiu o limite máximo de 6 mídias.", "OK");
                         break;
                     }
 
                     // Same limit as the API (10 MB per file): reject before uploading.
                     if (new FileInfo(result.FullPath).Length > MaxFileSizeBytes)
                     {
-                        await DisplayAlert("Arquivo muito grande", $"\"{result.FileName}\" tem mais de 10 MB e não foi adicionado.", "OK");
+                        await DisplayAlertAsync("Arquivo muito grande", $"\"{result.FileName}\" tem mais de 10 MB e não foi adicionado.", "OK");
                         continue;
                     }
 
@@ -141,10 +159,11 @@ public partial class TransactionMediaPage : BasePage, INotifyPropertyChanged, IQ
                         FileName = result.FileName
                     };
 
+                    newSlot.ShowRemove = IsEditModeActive && IsEditable;
                     _allSlots.Add(newSlot);
                     ActiveSlots.Add(newSlot);
                 }
-                OnPropertyChanged(nameof(CanAddMedia));
+                NotifyMediaStateChanged();
             }
         }
         catch (Exception)
@@ -210,7 +229,7 @@ public partial class TransactionMediaPage : BasePage, INotifyPropertyChanged, IQ
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"Erro ao abrir mídia: {ex.Message}");
-                await DisplayAlert("Erro", "Não foi possível abrir o arquivo. Verifique sua conexão ou se possui um aplicativo compatível instalado.", "OK");
+                await DisplayAlertAsync("Erro", "Não foi possível abrir o arquivo. Verifique sua conexão ou se possui um aplicativo compatível instalado.", "OK");
             }
         }
     }
@@ -221,7 +240,7 @@ public partial class TransactionMediaPage : BasePage, INotifyPropertyChanged, IQ
 
         if (e.Parameter is MediaSlotModel slot)
         {
-            bool confirm = await DisplayAlert("Remover", "Deseja remover este arquivo?", "Sim", "Não");
+            bool confirm = await DisplayAlertAsync("Remover", "Deseja remover este arquivo?", "Sim", "Não");
             if (confirm)
             {
                 slot.IsDeleted = true; // Marcamos como deletado para a API saber o que excluir depois
@@ -249,6 +268,21 @@ public partial class TransactionMediaPage : BasePage, INotifyPropertyChanged, IQ
 // ── MODELO DO ESTADO LOCAL DA MÍDIA ──
 public class MediaSlotModel : INotifyPropertyChanged
 {
+    // Trash button on the tile: only in edit mode (pen) of an editable transaction.
+    private bool _showRemove;
+    public bool ShowRemove
+    {
+        get => _showRemove;
+        set
+        {
+            if (_showRemove == value) return;
+            _showRemove = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowRemove)));
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
     public Guid? OriginalMediaId { get; set; }
     public string? RemoteUrl { get; set; }
     public string? LocalPath { get; set; }
@@ -294,12 +328,11 @@ public class MediaSlotModel : INotifyPropertyChanged
         }
     }
 
-    public event PropertyChangedEventHandler? PropertyChanged;
-
     public MediaSlotModel Clone()
     {
         MediaSlotModel copy = (MediaSlotModel)MemberwiseClone();
         copy.PropertyChanged = null; // don't carry the original's UI subscriptions
+        copy._showRemove = false;
         return copy;
     }
 }

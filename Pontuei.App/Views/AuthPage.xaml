@@ -27,6 +27,7 @@
                 Aspect="AspectFit" />
 
             <Label
+                x:Name="HeaderTagline"
                 Grid.Row="1"
                 LineHeight="1.35"
                 HorizontalOptions="Start"
@@ -42,7 +43,6 @@
                             Text="pontos"
                             TextColor="#427A5B"
                             FontSize="18"
-                            FontAttributes="Bold"
                             FontFamily="BricolageGrotesqueBold" />
                         <Span
                             Text="&#10;nos I's."
@@ -104,7 +104,6 @@
                             Text="Login"
                             TextColor="#3A6B4A"
                             FontFamily="PoppinsSemibold"
-                            FontAttributes="Bold"
                             FontSize="14"
                             HorizontalOptions="Center"
                             VerticalOptions="Center">
@@ -146,7 +145,6 @@
                         Text=""
                         TextColor="#3A6B4A"
                         FontFamily="PoppinsSemibold"
-                        FontAttributes="Bold"
                         FontSize="15"
                         HorizontalOptions="Center"
                         VerticalOptions="Center" />
@@ -302,7 +300,6 @@
                                     x:Name="LoginButton"
                                     Text="Login"
                                     FontFamily="PoppinsBold"
-                                    FontAttributes="Bold"
                                     FontSize="16"
                                     TextColor="White"
                                     BackgroundColor="#3f3838"
@@ -335,7 +332,7 @@
                                     HeightRequest="52"
                                     BackgroundColor="#3f3838"
                                     StrokeThickness="0"
-                                    Margin="0,0,0,4">
+                                    Margin="0,0,0,12">
                                     <Border.StrokeShape>
                                         <RoundRectangle CornerRadius="26" />
                                     </Border.StrokeShape>
@@ -378,7 +375,7 @@
                                     TextColor="#E53935"
                                     FontFamily="PoppinsRegular"
                                     FontSize="11"
-                                    Margin="14,0,0,6"
+                                    Margin="14,-6,0,12"
                                     IsVisible="False" />
 
                                 <!-- E-mail -->
@@ -387,7 +384,7 @@
                                     HeightRequest="52"
                                     BackgroundColor="#3f3838"
                                     StrokeThickness="0"
-                                    Margin="0,0,0,4">
+                                    Margin="0,0,0,12">
                                     <Border.StrokeShape>
                                         <RoundRectangle CornerRadius="26" />
                                     </Border.StrokeShape>
@@ -418,7 +415,7 @@
                                     TextColor="#E53935"
                                     FontFamily="PoppinsRegular"
                                     FontSize="11"
-                                    Margin="14,0,0,6"
+                                    Margin="14,-6,0,12"
                                     IsVisible="False" />
 
                                 <!-- Senha -->
@@ -427,7 +424,7 @@
                                     HeightRequest="52"
                                     BackgroundColor="#3f3838"
                                     StrokeThickness="0"
-                                    Margin="0,0,0,6">
+                                    Margin="0,0,0,8">
                                     <Border.StrokeShape>
                                         <RoundRectangle CornerRadius="26" />
                                     </Border.StrokeShape>
@@ -471,27 +468,24 @@
                                     TextColor="#E53935"
                                     FontFamily="PoppinsRegular"
                                     FontSize="11"
-                                    Margin="14,0,0,6"
+                                    Margin="14,-6,0,12"
                                     IsVisible="False" />
 
 
                                 <!-- Checklist de validação de senha -->
-                                <VerticalStackLayout
+                                <Grid
                                     x:Name="PasswordRulesPanel"
-                                    Margin="4,0,0,10"
-                                    Spacing="2">
-                                    <Label
-                                        Text="Sua senha deve conter:"
-                                        TextColor="#1A1A1A"
-                                        FontFamily="PoppinsSemibold"
-                                        FontSize="12"
-                                        Margin="0,0,0,2" />
-                                    <Label x:Name="RuleLength"   Text="No mínimo 8 dígitos."           TextColor="#9E9E9E" FontFamily="PoppinsRegular" FontSize="12" />
-                                    <Label x:Name="RuleUpper"    Text="Pelo menos 1 letra maiúscula."  TextColor="#9E9E9E" FontFamily="PoppinsRegular" FontSize="12" />
-                                    <Label x:Name="RuleLower"    Text="Pelo menos 1 letra minúscula."  TextColor="#9E9E9E" FontFamily="PoppinsRegular" FontSize="12" />
-                                    <Label x:Name="RuleNumber"   Text="Pelo menos 1 número."           TextColor="#9E9E9E" FontFamily="PoppinsRegular" FontSize="12" />
-                                    <Label x:Name="RuleSpecial"  Text="Pelo menos 1 caractere especial." TextColor="#9E9E9E" FontFamily="PoppinsRegular" FontSize="12" />
-                                </VerticalStackLayout>
+                                    ColumnDefinitions="*,*"
+                                    RowDefinitions="Auto,Auto,Auto"
+                                    ColumnSpacing="8"
+                                    RowSpacing="2"
+                                    Margin="14,0,0,14">
+                                    <Label x:Name="RuleLength"  Grid.Row="0" Grid.Column="0" Text="• Mín. 8 caracteres"   TextColor="#9E9E9E" FontFamily="PoppinsRegular" FontSize="12" />
+                                    <Label x:Name="RuleUpper"   Grid.Row="0" Grid.Column="1" Text="• Letra maiúscula"     TextColor="#9E9E9E" FontFamily="PoppinsRegular" FontSize="12" />
+                                    <Label x:Name="RuleLower"   Grid.Row="1" Grid.Column="0" Text="• Letra minúscula"     TextColor="#9E9E9E" FontFamily="PoppinsRegular" FontSize="12" />
+                                    <Label x:Name="RuleNumber"  Grid.Row="1" Grid.Column="1" Text="• Número"              TextColor="#9E9E9E" FontFamily="PoppinsRegular" FontSize="12" />
+                                    <Label x:Name="RuleSpecial" Grid.Row="2" Grid.Column="0" Text="• Caractere especial"  TextColor="#9E9E9E" FontFamily="PoppinsRegular" FontSize="12" />
+                                </Grid>
 
                                 <!-- Confirmar senha -->
                                 <Border
@@ -499,7 +493,7 @@
                                     HeightRequest="52"
                                     BackgroundColor="#3f3838"
                                     StrokeThickness="0"
-                                    Margin="0,0,0,4">
+                                    Margin="0,0,0,12">
                                     <Border.StrokeShape>
                                         <RoundRectangle CornerRadius="26" />
                                     </Border.StrokeShape>
@@ -556,13 +550,13 @@
                                     TextColor="#E53935"
                                     FontFamily="PoppinsRegular"
                                     FontSize="11"
-                                    Margin="14,0,0,6"
+                                    Margin="14,-6,0,12"
                                     IsVisible="False" />
 
                                 <!-- Checkbox — Termos de Uso -->
                                 <Grid
                                     ColumnDefinitions="Auto,*"
-                                    Margin="2,0,2,4"
+                                    Margin="2,4,2,8"
                                     ColumnSpacing="10"
                                     VerticalOptions="Center">
                                     <Grid.GestureRecognizers>
@@ -586,7 +580,7 @@
                                             Text="✓"
                                             TextColor="#3A6B4A"
                                             FontSize="13"
-                                            FontAttributes="Bold"
+                                            FontFamily="PoppinsSemibold"
                                             HorizontalOptions="Center"
                                             VerticalOptions="Center"
                                             IsVisible="False" />
@@ -621,7 +615,7 @@
                                 <!-- Checkbox — Notificações por e-mail -->
                                 <Grid
                                     ColumnDefinitions="Auto,*"
-                                    Margin="2,0,2,18"
+                                    Margin="2,4,2,22"
                                     ColumnSpacing="10"
                                     VerticalOptions="Center">
                                     <Grid.GestureRecognizers>
@@ -645,7 +639,7 @@
                                             Text="✓"
                                             TextColor="#3A6B4A"
                                             FontSize="13"
-                                            FontAttributes="Bold"
+                                            FontFamily="PoppinsSemibold"
                                             HorizontalOptions="Center"
                                             VerticalOptions="Center"
                                             IsVisible="False" />
@@ -663,7 +657,6 @@
                                     x:Name="RegisterButton"
                                     Text="Criar conta"
                                     FontFamily="PoppinsBold"
-                                    FontAttributes="Bold"
                                     FontSize="16"
                                     TextColor="White"
                                     BackgroundColor="#3f3838"
@@ -722,7 +715,6 @@
                                             Text="Continue com Google"
                                             TextColor="White"
                                             FontFamily="PoppinsSemibold"
-                                            FontAttributes="Bold"
                                             FontSize="14"
                                             HorizontalOptions="Center"
                                             VerticalOptions="Center" />
@@ -745,7 +737,6 @@
                                         Text="Crie uma!"
                                         TextColor="#427A5B"
                                         FontFamily="PoppinsSemibold"
-                                        FontAttributes="Bold"
                                         FontSize="13">
                                         <Label.GestureRecognizers>
                                             <TapGestureRecognizer Tapped="OnFooterActionTapped" />
@@ -826,7 +817,6 @@
                                 <Button
                                     Text="Confirmar código"
                                     FontFamily="PoppinsBold"
-                                    FontAttributes="Bold"
                                     FontSize="16"
                                     TextColor="White"
                                     BackgroundColor="#3f3838"
@@ -839,7 +829,6 @@
                                     Text="Já lembrei!"
                                     TextColor="#427A5B"
                                     FontFamily="PoppinsSemibold"
-                                    FontAttributes="Bold"
                                     FontSize="14"
                                     HorizontalOptions="Center">
                                     <Label.GestureRecognizers>
@@ -937,7 +926,6 @@
                                 <Button
                                     Text="Confirmar código"
                                     FontFamily="PoppinsBold"
-                                    FontAttributes="Bold"
                                     FontSize="16"
                                     TextColor="White"
                                     BackgroundColor="#3f3838"
@@ -950,7 +938,6 @@
                                     Text="Já lembrei!"
                                     TextColor="#427A5B"
                                     FontFamily="PoppinsSemibold"
-                                    FontAttributes="Bold"
                                     FontSize="14"
                                     HorizontalOptions="Center">
                                     <Label.GestureRecognizers>
@@ -1033,14 +1020,18 @@
                                 </Border>
 
                                 <!-- Checklist de validação -->
-                                <VerticalStackLayout Margin="4,0,0,10" Spacing="2">
-                                    <Label Text="Sua senha deve conter:" TextColor="#1A1A1A" FontFamily="PoppinsSemibold" FontSize="12" Margin="0,0,0,2" />
-                                    <Label x:Name="ResetRuleLength"  Text="No mínimo 8 dígitos."             TextColor="#9E9E9E" FontFamily="PoppinsRegular" FontSize="12" />
-                                    <Label x:Name="ResetRuleUpper"   Text="Pelo menos 1 letra maiúscula."    TextColor="#9E9E9E" FontFamily="PoppinsRegular" FontSize="12" />
-                                    <Label x:Name="ResetRuleLower"   Text="Pelo menos 1 letra minúscula."    TextColor="#9E9E9E" FontFamily="PoppinsRegular" FontSize="12" />
-                                    <Label x:Name="ResetRuleNumber"  Text="Pelo menos 1 número."             TextColor="#9E9E9E" FontFamily="PoppinsRegular" FontSize="12" />
-                                    <Label x:Name="ResetRuleSpecial" Text="Pelo menos 1 caractere especial." TextColor="#9E9E9E" FontFamily="PoppinsRegular" FontSize="12" />
-                                </VerticalStackLayout>
+                                <Grid
+                                    ColumnDefinitions="*,*"
+                                    RowDefinitions="Auto,Auto,Auto"
+                                    ColumnSpacing="8"
+                                    RowSpacing="2"
+                                    Margin="14,0,0,14">
+                                    <Label x:Name="ResetRuleLength"  Grid.Row="0" Grid.Column="0" Text="• Mín. 8 caracteres"   TextColor="#9E9E9E" FontFamily="PoppinsRegular" FontSize="12" />
+                                    <Label x:Name="ResetRuleUpper"   Grid.Row="0" Grid.Column="1" Text="• Letra maiúscula"     TextColor="#9E9E9E" FontFamily="PoppinsRegular" FontSize="12" />
+                                    <Label x:Name="ResetRuleLower"   Grid.Row="1" Grid.Column="0" Text="• Letra minúscula"     TextColor="#9E9E9E" FontFamily="PoppinsRegular" FontSize="12" />
+                                    <Label x:Name="ResetRuleNumber"  Grid.Row="1" Grid.Column="1" Text="• Número"              TextColor="#9E9E9E" FontFamily="PoppinsRegular" FontSize="12" />
+                                    <Label x:Name="ResetRuleSpecial" Grid.Row="2" Grid.Column="0" Text="• Caractere especial"  TextColor="#9E9E9E" FontFamily="PoppinsRegular" FontSize="12" />
+                                </Grid>
 
                                 <!-- Confirmar nova senha -->
                                 <Border
@@ -1110,7 +1101,6 @@
                                 <Button
                                     Text="Confirmar código"
                                     FontFamily="PoppinsBold"
-                                    FontAttributes="Bold"
                                     FontSize="16"
                                     TextColor="White"
                                     BackgroundColor="#3f3838"
@@ -1123,7 +1113,6 @@
                                     Text="Já lembrei!"
                                     TextColor="#427A5B"
                                     FontFamily="PoppinsSemibold"
-                                    FontAttributes="Bold"
                                     FontSize="14"
                                     HorizontalOptions="Center">
                                     <Label.GestureRecognizers>
@@ -1235,7 +1224,6 @@
                                 <Button
                                     Text="Confirmar código"
                                     FontFamily="PoppinsBold"
-                                    FontAttributes="Bold"
                                     FontSize="16"
                                     TextColor="White"
                                     BackgroundColor="#3f3838"
@@ -1248,7 +1236,6 @@
                                     Text="Confirmo depois (prometo)"
                                     TextColor="#427A5B"
                                     FontFamily="PoppinsSemibold"
-                                    FontAttributes="Bold"
                                     FontSize="14"
                                     HorizontalOptions="Center">
                                     <Label.GestureRecognizers>

@@ -1,6 +1,7 @@
 using CommunityToolkit.Maui.Alerts;
 using CommunityToolkit.Maui.Core;
 using Plugin.Firebase.Auth;
+using Pontuei.App.Controls;
 using Pontuei.App.Services;
 using Pontuei.App.Services.Api;
 using Pontuei.Shared.Common;
@@ -29,8 +30,6 @@ public partial class AuthPage : ContentPage
     }
 
     // ── Tab Colors ──────────────────────────────────────────────────────
-    private static readonly Color TabGreenLight = Color.FromArgb("#4E8A61");
-    private static readonly Color TabGreenDark = Color.FromArgb("#343a46");
     private static readonly Color TabActiveText = Color.FromArgb("#3A6B4A");
 
     // ── Validation Colors ────────────────────────────────────────────────
@@ -49,7 +48,8 @@ public partial class AuthPage : ContentPage
     private bool _isAnimatingTab;
 
     private AuthMode _currentMode = AuthMode.Login;
-    private BoxView _radialBgView;
+    private readonly BoxView _radialBgView;
+    private readonly BoxView _registerBgView;
 
     private readonly AuthApiService _authApi;
 
@@ -80,11 +80,31 @@ public partial class AuthPage : ContentPage
             }
         };
 
+        // Register-tab background (light on the right). The tabs cross-fade this layer over the
+        // login gradient — animating opacity is cheap, re-coloring a gradient every frame is not.
+        _registerBgView = new BoxView
+        {
+            Opacity = 0,
+            InputTransparent = true,
+            Background = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0.5),
+                EndPoint = new Point(1, 0.5),
+                GradientStops = new GradientStopCollection
+                {
+                    new GradientStop(Color.FromArgb("#343a46"), 0.0f),
+                    new GradientStop(Color.FromArgb("#3A6B4A"), 0.5f),
+                    new GradientStop(Color.FromArgb("#4E8A61"), 1.0f)
+                }
+            }
+        };
+
         if (FormBlock.Content is Grid originalInnerGrid)
         {
             FormBlock.Content = null;
 
             Grid wrapperGrid = new Grid();
+            wrapperGrid.Children.Add(_registerBgView);
             wrapperGrid.Children.Add(_radialBgView);
             wrapperGrid.Children.Add(originalInnerGrid);
 
@@ -110,6 +130,9 @@ public partial class AuthPage : ContentPage
         VerifyEmailPanel.IsVisible = false;
 
         bool isAuthTab = (mode == AuthMode.Login || mode == AuthMode.Register);
+
+        // The register form is the longest one: drop the tagline to give it room.
+        HeaderTagline.IsVisible = mode != AuthMode.Register;
 
         if (isAuthTab)
         {
@@ -189,8 +212,7 @@ public partial class AuthPage : ContentPage
     private async void UpdateTabState(bool animate)
     {
         double targetX = _isLoginTab ? 0d : (TabContainer.Width > 0 ? TabContainer.Width / 2 : 0);
-        Color targetLeft = _isLoginTab ? TabGreenLight : TabGreenDark;
-        Color targetRight = _isLoginTab ? TabGreenDark : TabGreenLight;
+        double targetBgOpacity = _isLoginTab ? 0 : 1;
 
         ApplyTabLabelStyles();
 
@@ -203,34 +225,15 @@ public partial class AuthPage : ContentPage
 
         if (!animate)
         {
-            BlockGradientLeft.Color = targetLeft;
-            BlockGradientRight.Color = targetRight;
-            Grid.SetColumn(ActiveTabPill, 0);
             ActiveTabPill.TranslationX = targetX;
+            _registerBgView.Opacity = targetBgOpacity;
             return;
         }
 
         _isAnimatingTab = true;
-
-        Color startLeft = BlockGradientLeft.Color;
-        Color startRight = BlockGradientRight.Color;
-        double startX = ActiveTabPill.TranslationX;
-
-        TaskCompletionSource<bool> tcs = new TaskCompletionSource<bool>();
-        Animation animation = new Animation(progress =>
-        {
-            BlockGradientLeft.Color = InterpolateColor(startLeft, targetLeft, progress);
-            BlockGradientRight.Color = InterpolateColor(startRight, targetRight, progress);
-            ActiveTabPill.TranslationX = startX + ((targetX - startX) * progress);
-        }, 0, 1, Easing.CubicInOut);
-
-        animation.Commit(this, "TabGradientAnimation", length: 280, finished: (_, _) => tcs.TrySetResult(true));
-        await tcs.Task;
-
-        Grid.SetColumn(ActiveTabPill, 0);
-        ActiveTabPill.TranslationX = targetX;
-        BlockGradientLeft.Color = targetLeft;
-        BlockGradientRight.Color = targetRight;
+        await Task.WhenAll(
+            ActiveTabPill.TranslateToAsync(targetX, 0, 220, Easing.CubicInOut),
+            _registerBgView.FadeToAsync(targetBgOpacity, 220, Easing.CubicInOut));
         _isAnimatingTab = false;
     }
 
@@ -238,20 +241,10 @@ public partial class AuthPage : ContentPage
     {
         LoginTabLabel.TextColor = _isLoginTab ? TabActiveText : Colors.White;
         LoginTabLabel.FontFamily = _isLoginTab ? "PoppinsSemibold" : "PoppinsRegular";
-        LoginTabLabel.FontAttributes = _isLoginTab ? FontAttributes.Bold : FontAttributes.None;
 
         RegisterTabLabel.TextColor = _isLoginTab ? Colors.White : TabActiveText;
         RegisterTabLabel.FontFamily = _isLoginTab ? "PoppinsRegular" : "PoppinsSemibold";
-        RegisterTabLabel.FontAttributes = _isLoginTab ? FontAttributes.None : FontAttributes.Bold;
     }
-
-    private static Color InterpolateColor(Color from, Color to, double progress) =>
-        new(
-            (float)(from.Red + ((to.Red - from.Red) * progress)),
-            (float)(from.Green + ((to.Green - from.Green) * progress)),
-            (float)(from.Blue + ((to.Blue - from.Blue) * progress)),
-            (float)(from.Alpha + ((to.Alpha - from.Alpha) * progress))
-        );
 
     // ══════════════════════════════════════════════════════════════════════
     // LOGIN
@@ -259,8 +252,7 @@ public partial class AuthPage : ContentPage
 
     private async void OnLoginClicked(object sender, EventArgs e)
     {
-        await LoginButton.ScaleToAsync(0.96, 80);
-        await LoginButton.ScaleToAsync(1.0, 80);
+        _ = LoginButton.PressAsync();
 
         ClearFieldError(LoginEmailBorder, null);
         ClearFieldError(LoginPasswordBorder, LoginError);
@@ -427,8 +419,7 @@ public partial class AuthPage : ContentPage
 
     private async void OnRegisterSubmitClicked(object sender, EventArgs e)
     {
-        await RegisterButton.ScaleToAsync(0.96, 80);
-        await RegisterButton.ScaleToAsync(1.0, 80);
+        _ = RegisterButton.PressAsync();
 
         ClearAllRegisterErrors();
         bool hasError = false;

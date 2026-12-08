@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using Pontuei.App.Controls;
 using Pontuei.App.Services;
 using Pontuei.App.Services.Api;
 using Pontuei.Shared.Dtos.Objects;
@@ -9,7 +10,7 @@ using Pontuei.Shared.Dtos.Responses;
 
 namespace Pontuei.App.Views;
 
-public partial class ReorderProgramsPage : BasePage, INotifyPropertyChanged
+public partial class ReorderProgramsPage : BasePage
 {
     private readonly LoyaltyProgramsApiService _loyaltyProgramsApi;
 
@@ -68,10 +69,6 @@ public partial class ReorderProgramsPage : BasePage, INotifyPropertyChanged
     }
     public bool HasPosition3 => Position3 != null;
 
-    public event PropertyChangedEventHandler? PropertyChanged;
-    protected void OnPropertyChanged([CallerMemberName] string? propertyName = null)
-        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-
     public ReorderProgramsPage(LoyaltyProgramsApiService loyaltyProgramsApi)
     {
         InitializeComponent();
@@ -82,7 +79,7 @@ public partial class ReorderProgramsPage : BasePage, INotifyPropertyChanged
     protected override async void OnAppearing()
     {
         base.OnAppearing();
-        BottomNav?.SetActiveTab(Controls.BottomNavBar.NavTab.ReorderPrograms, animate: false);
+        BottomNav?.SetActiveTab(Controls.BottomNavBar.NavTab.ReorderPrograms);
         await LoadUserProgramsAsync();
     }
 
@@ -131,10 +128,7 @@ public partial class ReorderProgramsPage : BasePage, INotifyPropertyChanged
                     }
                 }
 
-                System.Diagnostics.Debug.WriteLine($"[ReorderProgramsPage] Loaded: {_topPrograms.Count} top, {OtherPrograms.Count} others.");
-
                 UpdateUIFromLists();
-                AnimateCardsEntry();
             }
         }
         catch (Exception ex)
@@ -164,7 +158,7 @@ public partial class ReorderProgramsPage : BasePage, INotifyPropertyChanged
         }
     }
 
-    private async void OnDrop(object sender, DropEventArgs e)
+    private void OnDrop(object sender, DropEventArgs e)
     {
         if (sender is Element element && element.BindingContext is ReorderProgramItem targetItem)
         {
@@ -177,9 +171,6 @@ public partial class ReorderProgramsPage : BasePage, INotifyPropertyChanged
 
                 // Protege para que o usuário não esvazie o último cartão do topo
                 if (isSourceTop && !isTargetTop && _topPrograms.Count <= 1) return;
-
-                if (element is VisualElement visual)
-                    await visual.ScaleTo(0.95, 100, Easing.CubicOut);
 
                 // LOGICA DE SWAP 1:1 DIRETO (Troca exata de lugares)
                 if (isSourceTop == isTargetTop)
@@ -221,8 +212,8 @@ public partial class ReorderProgramsPage : BasePage, INotifyPropertyChanged
 
                 UpdateUIFromLists();
 
-                if (element is VisualElement visual2)
-                    await visual2.ScaleTo(1.0, 100, Easing.CubicIn);
+                if (element is VisualElement visual)
+                    _ = visual.PressAsync();
             }
         }
     }
@@ -258,44 +249,6 @@ public partial class ReorderProgramsPage : BasePage, INotifyPropertyChanged
                 UpdateUIFromLists();
             }
         }
-    }
-
-    // ── Animações ─────────────────────────────────────────────────────────
-
-    private async void AnimateCardsEntry()
-    {
-        if (CardPos1 != null) { CardPos1.Opacity = 0; CardPos1.TranslationY = 30; }
-        if (CardPos2 != null) { CardPos2.Opacity = 0; CardPos2.TranslationY = 30; }
-        if (CardPos3 != null) { CardPos3.Opacity = 0; CardPos3.TranslationY = 30; }
-        if (OtherCardsContainer != null) { OtherCardsContainer.Opacity = 0; OtherCardsContainer.TranslationY = 30; }
-
-        List<Task> animations = new List<Task>();
-
-        if (HasPosition1 && CardPos1 != null)
-        {
-            animations.Add(CardPos1.FadeTo(1, 400));
-            animations.Add(CardPos1.TranslateTo(0, 0, 400, Easing.CubicOut));
-            await Task.Delay(100);
-        }
-        if (HasPosition2 && CardPos2 != null)
-        {
-            animations.Add(CardPos2.FadeTo(1, 400));
-            animations.Add(CardPos2.TranslateTo(0, 0, 400, Easing.CubicOut));
-            await Task.Delay(100);
-        }
-        if (HasPosition3 && CardPos3 != null)
-        {
-            animations.Add(CardPos3.FadeTo(1, 400));
-            animations.Add(CardPos3.TranslateTo(0, 0, 400, Easing.CubicOut));
-            await Task.Delay(100);
-        }
-        if (OtherPrograms.Count > 0 && OtherCardsContainer != null)
-        {
-            animations.Add(OtherCardsContainer.FadeTo(1, 400));
-            animations.Add(OtherCardsContainer.TranslateTo(0, 0, 400, Easing.CubicOut));
-        }
-
-        await Task.WhenAll(animations);
     }
 
     // ── Salvamento via API ────────────────────────────────────────────────

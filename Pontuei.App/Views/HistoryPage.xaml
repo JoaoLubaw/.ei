@@ -2,6 +2,7 @@
 <views:BasePage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="Pontuei.App.Views.HistoryPage"
+             x:DataType="views:HistoryPage"
              xmlns:views="clr-namespace:Pontuei.App.Views"
              xmlns:local="clr-namespace:Pontuei.App.Views"
              xmlns:ffimageloading="clr-namespace:FFImageLoading.Maui;assembly=FFImageLoading.Maui"
@@ -25,8 +26,7 @@
             <VerticalStackLayout Spacing="0">
 
                 <Label Text="Histórico de transações confirmadas:"
-                       Margin="24,0,24,12" TextColor="#1A1A1A" FontFamily="PoppinsSemibold"
-                       FontAttributes="Bold" FontSize="18" />
+                       Margin="24,0,24,12" TextColor="#1A1A1A" FontFamily="PoppinsSemibold" FontSize="18" />
 
                 <Grid ColumnDefinitions="*, Auto" Margin="24,0,24,16">
                     
@@ -146,7 +146,6 @@
                                     <Label Grid.Row="0" Grid.Column="1"
                                            Text="{Binding Description}"
                                            FontFamily="PoppinsSemibold"
-                                           FontAttributes="Bold"
                                            FontSize="15"
                                            TextColor="#1A1A1A"
                                            LineBreakMode="TailTruncation" />

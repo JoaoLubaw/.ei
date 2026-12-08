@@ -14,7 +14,10 @@
     <ApplicationTitle>.ei</ApplicationTitle>
     <!-- Must match "package_name" in google-services.json -->
     <ApplicationId>com.pontuei.app</ApplicationId>
-    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <!-- Version shown to users: bump on each release (semver). -->
+    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <!-- Build number (Android versionCode, must always increase): CI passes the GitHub run number
+         (-p:ApplicationVersion=...); local builds stay at 1. -->
     <ApplicationVersion>1</ApplicationVersion>
 
     <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
@@ -36,7 +39,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="CardsView.Maui" />
     <PackageReference Include="CommunityToolkit.Maui" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <PackageReference Include="FFImageLoading.Maui" />

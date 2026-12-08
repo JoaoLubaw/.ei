@@ -224,4 +224,13 @@ public class TransactionFiltersDto
     public TransactionStatus? TransactionStatus { get; set; }
     public DateOnly? TransactionPurchaseDate { get; set; }
     public bool? IsOverdue { get; set; }
+
+    /// <summary>Only closed transactions (Received or Disputed) — the history screen.</summary>
+    public bool? IsClosed { get; set; }
+
+    /// <summary>
+    /// Received transactions only: true = points credited after the deadline,
+    /// false = credited on time.
+    /// </summary>
+    public bool? ReceivedLate { get; set; }
 }

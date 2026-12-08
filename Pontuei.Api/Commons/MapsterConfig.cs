@@ -9,7 +9,8 @@ public static class MapsterConfig
     public static void RegisterMappings()
     {
         TypeAdapterConfig<Configuration, ConfigurationDto>.NewConfig();
-        TypeAdapterConfig<Notification, NotificationDto>.NewConfig();
+        TypeAdapterConfig<Notification, NotificationDto>.NewConfig()
+            .Map(dest => dest.NotificationCreatedAt, src => src.CreationTime);
         TypeAdapterConfig<Transaction, TransactionDto>.NewConfig();
         TypeAdapterConfig<TransactionMedia, TransactionMediaDto>.NewConfig();
         TypeAdapterConfig<User, UserDto>.NewConfig();

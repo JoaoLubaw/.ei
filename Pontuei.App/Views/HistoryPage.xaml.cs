@@ -11,7 +11,7 @@ using Pontuei.Shared.Enums;
 
 namespace Pontuei.App.Views;
 
-public partial class HistoryPage : BasePage, INotifyPropertyChanged, IQueryAttributable
+public partial class HistoryPage : BasePage, IQueryAttributable
 {
     private readonly TransactionApiService _transactionApi;
 
@@ -71,11 +71,6 @@ public partial class HistoryPage : BasePage, INotifyPropertyChanged, IQueryAttri
     // Se você tiver um ID de programa selecionado atualmente
     private int? _currentLoyaltyProgramId = null;
 
-    // ── INotifyPropertyChanged ────────────────────────────────────────────
-    public event PropertyChangedEventHandler? PropertyChanged;
-    private void OnPropertyChanged([CallerMemberName] string? name = null)
-        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
-
     public HistoryPage(TransactionApiService transactionApi)
     {
         InitializeComponent();
@@ -88,7 +83,7 @@ public partial class HistoryPage : BasePage, INotifyPropertyChanged, IQueryAttri
     protected override async void OnAppearing()
     {
         base.OnAppearing();
-        BottomNav?.SetActiveTab(Controls.BottomNavBar.NavTab.History, animate: false);
+        BottomNav?.SetActiveTab(Controls.BottomNavBar.NavTab.History);
 
         // Carrega as transações ao entrar na tela
         await LoadTransactionsAsync();
@@ -164,19 +159,23 @@ public partial class HistoryPage : BasePage, INotifyPropertyChanged, IQueryAttri
             {
                 Page = page,
                 Size = PageSize,
+                // History = closed transactions only; open ones (pending/late) live on the home screen.
                 Filters = new TransactionFiltersDto
                 {
-                    LoyaltyProgramId = _currentLoyaltyProgramId
+                    LoyaltyProgramId = _currentLoyaltyProgramId,
+                    IsClosed = true
                 }
             };
 
             switch (Filters.FirstOrDefault(f => f.IsSelected)?.Name)
             {
-                case "Atrasadas":
-                    request.Filters.IsOverdue = true;
-                    break;
-                case "Recebidas":
+                case "Atrasadas": // points credited after the deadline
                     request.Filters.TransactionStatus = TransactionStatus.Received;
+                    request.Filters.ReceivedLate = true;
+                    break;
+                case "Recebidas": // credited on time
+                    request.Filters.TransactionStatus = TransactionStatus.Received;
+                    request.Filters.ReceivedLate = false;
                     break;
                 case "Contestadas":
                     request.Filters.TransactionStatus = TransactionStatus.Disputed;
@@ -230,11 +229,15 @@ public partial class HistoryPage : BasePage, INotifyPropertyChanged, IQueryAttri
         await LoadTransactionsAsync(append: true);
     }
 
-    private Color GetColorForTransaction(TransactionDto dto)
+    // Same colours as the filter pills: credited late = red, on time = green, disputed = grey.
+    private static Color GetColorForTransaction(TransactionDto dto)
     {
-        if (dto.IsOverdue) return Color.FromArgb("#C0392B"); // Vermelho
-        if (dto.TransactionStatus == TransactionStatus.Received) return Color.FromArgb("#4E8A61"); // Verde
-        return Color.FromArgb("#6B6B6B"); // Cinza padrão
+        if (dto.TransactionStatus == TransactionStatus.Received)
+        {
+            bool late = dto.TransactionStatusUpdatedAt is { } credited && credited > dto.Deadline;
+            return Color.FromArgb(late ? "#C0392B" : "#4E8A61");
+        }
+        return Color.FromArgb("#6B6B6B");
     }
 
     // Método para ser chamado quando o usuário selecionar um programa no Switcher
@@ -293,14 +296,14 @@ public partial class HistoryPage : BasePage, INotifyPropertyChanged, IQueryAttri
         {
             if (expand) label.IsVisible = true;
 
-            var targetWidth = expand ? 115.0 : 24.0;
+            // Width changes once (a per-frame width animation re-lays out the whole page);
+            // only the label's opacity is animated.
+            border.WidthRequest = expand ? 115.0 : 24.0;
             var targetOpacity = expand ? 1.0 : 0.0;
 
-            var animation = new Animation();
-            animation.Add(0, 1, new Animation(v => border.WidthRequest = v, border.WidthRequest, targetWidth, Easing.CubicOut));
-            animation.Add(0, 1, new Animation(v => label.Opacity = v, label.Opacity, targetOpacity, Easing.CubicOut));
+            var animation = new Animation(v => label.Opacity = v, label.Opacity, targetOpacity, Easing.CubicOut);
 
-            animation.Commit(border, "PillAnimation", length: 250, finished: (v, c) =>
+            animation.Commit(border, "PillAnimation", length: 180, finished: (v, c) =>
             {
                 if (!expand) label.IsVisible = false;
             });

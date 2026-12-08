@@ -32,4 +32,8 @@ public class NotificationDto
 
     [JsonPropertyName("notificationReadAt")]
     public DateTime? NotificationReadAt { get; set; }
+
+    /// <summary>When the notification was created (UTC). Filled by the API; ignored on input.</summary>
+    [JsonPropertyName("notificationCreatedAt")]
+    public DateTime NotificationCreatedAt { get; set; }
 }

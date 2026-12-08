@@ -157,7 +157,7 @@ public partial class CalendarPopup : Popup<object>
     // ── Botões Cancelar / Confirmar ───────────────────────────────────────
 
     private void OnCancelTapped(object sender, TappedEventArgs e)
-        => CloseAsync(null);   // retorna null → chamador ignora 
+        => CloseAsync();   // fecha sem resultado → chamador ignora
 
     private void OnConfirmTapped(object sender, TappedEventArgs e)
         => CloseAsync(_selected);   // retorna DateOnly selecionado

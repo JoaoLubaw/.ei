@@ -23,10 +23,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # MAUI for Android (not just the plain "android" workload)
 RUN dotnet workload install maui-android
 
+# Android SDK/platform tools required by the build (downloaded by the .NET Android tooling).
+# Only the project files are copied first, so this slow step stays cached across code changes.
+COPY Pontuei.App/Pontuei.App.csproj Pontuei.App/Directory.Packages.props Pontuei.App/global.json Pontuei.App/
+COPY Pontuei.Shared/Pontuei.Shared.csproj Pontuei.Shared/
+RUN dotnet build Pontuei.App/Pontuei.App.csproj -t:InstallAndroidDependencies \
+        -p:AndroidSdkDirectory=$ANDROID_SDK_ROOT \
+        -p:JavaSdkDirectory=$JAVA_HOME \
+        -p:AcceptAndroidSDKLicenses=True
+
 ARG MAUI_API_BASE_URL
 ARG MAUI_STORAGE_BASE_URL
 ARG MAUI_GOOGLE_WEB_CLIENT_ID
 ARG GOOGLE_SERVICES_BASE64
+# Build number (Android versionCode): the CI run number; 1 for local builds
+ARG APP_BUILD_NUMBER=1
 
 COPY . .
 
@@ -38,14 +49,9 @@ RUN printf '{\n  "Api": { "BaseUrl": "%s" },\n  "Storage": { "BaseUrl": "%s" },\
 RUN if [ -z "$GOOGLE_SERVICES_BASE64" ]; then echo "GOOGLE_SERVICES_BASE64 is required" >&2; exit 1; fi \
     && echo "$GOOGLE_SERVICES_BASE64" | base64 -d > Pontuei.App/google-services.json
 
-# 3. Android SDK/platform tools required by the build (downloaded by the .NET Android tooling)
-RUN dotnet build Pontuei.App/Pontuei.App.csproj -t:InstallAndroidDependencies \
-        -p:AndroidSdkDirectory=$ANDROID_SDK_ROOT \
-        -p:JavaSdkDirectory=$JAVA_HOME \
-        -p:AcceptAndroidSDKLicenses=True
-
-# 4. Release APK (AndroidPackageFormat=apk is set in the .csproj for Release)
+# 3. Release APK (AndroidPackageFormat=apk is set in the .csproj for Release)
 RUN dotnet publish Pontuei.App/Pontuei.App.csproj -c Release \
+        -p:ApplicationVersion=$APP_BUILD_NUMBER \
         -p:AndroidSdkDirectory=$ANDROID_SDK_ROOT \
         -p:JavaSdkDirectory=$JAVA_HOME \
         -o /artifacts \

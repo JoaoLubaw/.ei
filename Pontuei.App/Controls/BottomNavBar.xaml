@@ -7,7 +7,7 @@
     <Grid VerticalOptions="End"
           HeightRequest="104"
           BackgroundColor="Transparent"
-          IgnoreSafeArea="True">
+          SafeAreaEdges="None">
 
         <!-- FUNDO COM GRADIENTE ANIMÁVEL -->
         <Border x:Name="NavBarBackground"
@@ -33,11 +33,16 @@
             ColumnDefinitions="*, 56, *"
             Padding="20,0">
 
-            <!-- BOTÃO HISTÓRICO (esquerda) -->
+            <!-- BOTÃO HISTÓRICO (esquerda) — área de toque própria, do tamanho do botão -->
+            <Grid Grid.Column="0"
+                  WidthRequest="56"
+                  HeightRequest="56"
+                  HorizontalOptions="Center"
+                  VerticalOptions="Center">
                 <Grid.GestureRecognizers>
                     <TapGestureRecognizer Tapped="OnViewPastTransactionsTapped" />
                 </Grid.GestureRecognizers>
-                
+
                 <!-- Ícone padrão -->
                 <Image x:Name="HistoryIcon"
                        Source="clock.svg"
@@ -47,7 +52,7 @@
                        HorizontalOptions="Center"
                        VerticalOptions="Center"
                        IsVisible="True" />
-                       
+
                 <!-- Ícone selecionado -->
                 <Image x:Name="HistorySelectedIcon"
                        Source="clock_selected.svg"
@@ -57,11 +62,13 @@
                        HorizontalOptions="Center"
                        VerticalOptions="Center"
                        IsVisible="False" />
+            </Grid>
 
-                       
             <!-- BOTÃO NOTIFICAÇÕES (direita) -->
             <Grid Grid.Column="2"
                   x:Name="NotificationsButton"
+                  WidthRequest="56"
+                  HeightRequest="56"
                   HorizontalOptions="Center"
                   VerticalOptions="Center">
                 <Grid.GestureRecognizers>
@@ -139,16 +146,19 @@
 
                 <!-- Ícone "+" (tela de adicionar transação / estado home) -->
         <Grid>
-            <!-- Ícone "+" -->
-            <Label x:Name="FabPlusLabel"
-                   Text="+"
-                   TextColor="White"
-                   FontSize="36"
-                   FontAttributes="Bold"
-                   HorizontalOptions="Center"
-                   VerticalOptions="Center"
-                   Margin="0,-3,0,0"
-                   IsVisible="True" />
+            <!-- Ícone "+": desenhado com duas barras para ficar sempre no centro exato
+                 (como texto, a posição dependia das métricas da fonte). -->
+            <Grid x:Name="FabPlusLabel"
+                  WidthRequest="24"
+                  HeightRequest="24"
+                  HorizontalOptions="Center"
+                  VerticalOptions="Center"
+                  IsVisible="True">
+                <BoxView Color="White" WidthRequest="24" HeightRequest="4" CornerRadius="2"
+                         HorizontalOptions="Center" VerticalOptions="Center" />
+                <BoxView Color="White" WidthRequest="4" HeightRequest="24" CornerRadius="2"
+                         HorizontalOptions="Center" VerticalOptions="Center" />
+            </Grid>
 
             <!-- Ícone Home -->
             <Image x:Name="FabHomeIcon"

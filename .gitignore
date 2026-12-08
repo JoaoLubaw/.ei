@@ -22,3 +22,5 @@ appsettings.Local.json
 # Service-account / credential files
 *credentials*.json
 *-service-account*.json
+
+.claude/.temp

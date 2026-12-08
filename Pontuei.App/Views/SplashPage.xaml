@@ -61,7 +61,6 @@
                     <Span Text="pontos"
                           TextColor="#427A5B"
                           FontSize="30"
-                          FontAttributes="Bold"
                           FontFamily="BricolageGrotesqueBold" />
                     <Span Text="&#10;nos I's."
                           TextColor="#1A1A1A"
@@ -79,7 +78,6 @@
             Margin="32,0"
             Text="Bora começar!"
             FontFamily="PoppinsBold"
-            FontAttributes="Bold"
             FontSize="17"
             TextColor="White"
             CornerRadius="28"

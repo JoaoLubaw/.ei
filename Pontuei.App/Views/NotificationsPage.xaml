@@ -22,7 +22,6 @@
                        Margin="24,0,24,0"
                        TextColor="#1A1A1A"
                        FontFamily="PoppinsSemibold"
-                       FontAttributes="Bold"
                        FontSize="22" />
 
                 <!-- SEPARADOR -->
@@ -76,7 +75,6 @@
                                                Text="{Binding FormattedPoints}"
                                                TextColor="#1A1A1A"
                                                FontFamily="PoppinsSemibold"
-                                               FontAttributes="Bold"
                                                FontSize="14"
                                                HorizontalOptions="End"
                                                VerticalOptions="Start" />

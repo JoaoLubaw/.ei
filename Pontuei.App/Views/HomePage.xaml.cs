@@ -2,7 +2,6 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
-using PanCardView.EventArgs;
 using Pontuei.App.Services;
 using Pontuei.App.Services.Api;
 using Pontuei.Shared.Dtos.Objects;
@@ -11,7 +10,7 @@ using Pontuei.Shared.Enums;
 
 namespace Pontuei.App.Views;
 
-public partial class HomePage : BasePage, INotifyPropertyChanged
+public partial class HomePage : BasePage
 {
     // ── Serviços ──────────────────────────────────────────────────────────
     private readonly TransactionApiService _transactionApi;
@@ -52,10 +51,30 @@ public partial class HomePage : BasePage, INotifyPropertyChanged
     }
     public bool HasSimpleList => !_hasGroups;
 
-    // ── INotifyPropertyChanged ────────────────────────────────────────────
-    public event PropertyChangedEventHandler? PropertyChanged;
-    private void OnPropertyChanged([CallerMemberName] string? name = null)
-        => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    // ── Pilha de cards (bordas dos próximos cards atrás do atual) ─────────
+    public bool HasFirstPeek => Cards.Count > 1;
+    public bool HasSecondPeek => Cards.Count > 2;
+    public DashboardCardItem? NextCard { get; private set; }
+    private DashboardCardItem? PreviousCard =>
+        Cards.Count > 1 ? Cards[(_selectedCardIndex - 1 + Cards.Count) % Cards.Count] : null;
+
+    // Back card at rest = first strip of the stack; at progress 1 it is exactly where the front card is.
+    private const double BackCardRestScale = 0.93;
+    private const double BackCardRestY = -19;
+    // Third card = second strip: 12 px further up and narrower than the back card.
+    private const double SecondCardRestScale = 0.86;
+    private const double SecondCardRestY = -38;
+    private int _selectedCardIndex;
+
+    public DashboardCardItem? SelectedCard { get; private set; }
+    public bool HasCards => SelectedCard != null;
+
+    // ── Gesto do card (pilha estilo carteira) ─────────────────────────────
+    private const double SwipeThreshold = 80;
+    private bool _isCardAnimating;
+    private DateTime _lastCardPanAt = DateTime.MinValue;
+    private CancellationTokenSource? _panIdleCts;
+    private double _panDx;
 
     // ── Construtor ────────────────────────────────────────────────────────
     public HomePage(TransactionApiService transactionApi,
@@ -82,7 +101,7 @@ public partial class HomePage : BasePage, INotifyPropertyChanged
     protected override async void OnAppearing()
     {
         base.OnAppearing();
-        BottomNav.SetActiveTab(Controls.BottomNavBar.NavTab.Home, animate: false);
+        BottomNav.SetActiveTab(Controls.BottomNavBar.NavTab.Home);
 
         // Guard de onboarding — só roda uma vez por sessão de app
         await LoadDashboardAsync();
@@ -140,6 +159,9 @@ public partial class HomePage : BasePage, INotifyPropertyChanged
     private void ApplyDashboardSummary(GetDashboardSummaryResponseDto summary)
     {
         Cards.Clear();
+        SelectedCard = null;
+        OnPropertyChanged(nameof(SelectedCard));
+        OnPropertyChanged(nameof(HasCards));
 
         foreach (DashboardProgramCardDto programCard in summary.TopPrograms)
             Cards.Add(DashboardCardItem.FromProgramCard(programCard));
@@ -148,20 +170,196 @@ public partial class HomePage : BasePage, INotifyPropertyChanged
             Cards.Add(DashboardCardItem.FromOthersCard(summary.Others));
 
         if (Cards.Count > 0)
-            UpdateSelectedCard(Cards[0]);
+            SelectCard(0);
     }
 
     // ════════════════════════════════════════════════════════════════════════
     // INTERAÇÕES DO CAROUSEL
     // ════════════════════════════════════════════════════════════════════════
 
-    private void OnCardSwiped(object sender, ItemSwipedEventArgs e)
+    private async void OnCardPanUpdated(object? sender, PanUpdatedEventArgs e)
     {
-        if (e.Item is DashboardCardItem)
+        if (Cards.Count < 2 || _isCardAnimating) return;
+
+        switch (e.StatusType)
         {
-            int nextIndex = (e.Index + 1) % Cards.Count;
-            UpdateSelectedCard(Cards[nextIndex]);
+            case GestureStatus.Running:
+                _panDx = e.TotalX;
+                ApplyDragPose(_panDx);
+                _lastCardPanAt = DateTime.UtcNow;
+                WatchForAbandonedPan();
+                break;
+
+            case GestureStatus.Completed:
+            case GestureStatus.Canceled:
+                await FinishCardPanAsync();
+                break;
         }
+    }
+
+    // The stack itself never changes during a drag (only after a swap):
+    //  · left  → the front card follows the finger and the next one (under it) grows into place;
+    //  · right → the previous card comes back in from the left, on top, while the front card
+    //            sinks into the first strip of the stack.
+    private void ApplyDragPose(double dx)
+    {
+        double p = Math.Min(Math.Abs(dx) / CardStackWidth, 1);
+
+        if (dx <= 0)
+        {
+            // Every card moves one step forward, proportionally to the drag.
+            IncomingCard.TranslationX = -OffscreenX;
+            SetPose(FrontCard, 1, 0);
+            FrontCard.TranslationX = dx;
+            SetPose(BackCard, Lerp(BackCardRestScale, 1, p), Lerp(BackCardRestY, 0, p));
+            SetPose(SecondCard, Lerp(SecondCardRestScale, BackCardRestScale, p), Lerp(SecondCardRestY, BackCardRestY, p));
+            SecondCard.Opacity = 1;
+        }
+        else
+        {
+            // The previous card comes in on top; every card in the stack moves one step back.
+            if (!ReferenceEquals(IncomingCard.BindingContext, PreviousCard))
+                IncomingCard.BindingContext = PreviousCard;
+
+            IncomingCard.TranslationX = dx - OffscreenX;
+            FrontCard.TranslationX = 0;
+            SetPose(FrontCard, Lerp(1, BackCardRestScale, p), Lerp(0, BackCardRestY, p));
+            SetPose(BackCard, Lerp(BackCardRestScale, SecondCardRestScale, p), Lerp(BackCardRestY, SecondCardRestY, p));
+            SetPose(SecondCard, SecondCardRestScale, SecondCardRestY);
+            SecondCard.Opacity = 1 - p;
+        }
+    }
+
+    private static double Lerp(double from, double to, double t) => from + (to - from) * t;
+
+    private static void SetPose(VisualElement card, double scale, double y)
+    {
+        card.Scale = scale;
+        card.TranslationY = y;
+    }
+
+    private static Task AnimatePoseAsync(VisualElement card, double scale, double x, double y, uint length) =>
+        Task.WhenAll(
+            card.ScaleToAsync(scale, length, Easing.CubicOut),
+            card.TranslateToAsync(x, y, length, Easing.CubicOut));
+
+    // Safety net: if Android never delivers Completed/Canceled (e.g. the page's ScrollView
+    // takes over the touch on a diagonal drag), settle the card once the events stop.
+    private void WatchForAbandonedPan()
+    {
+        _panIdleCts?.Cancel();
+        _panIdleCts = new CancellationTokenSource();
+        CancellationToken token = _panIdleCts.Token;
+
+        Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(400), async () =>
+        {
+            if (!token.IsCancellationRequested)
+                await FinishCardPanAsync();
+        });
+    }
+
+    private async Task FinishCardPanAsync()
+    {
+        _panIdleCts?.Cancel();
+        _lastCardPanAt = DateTime.UtcNow;
+        if (_isCardAnimating) return;
+
+        // Android reports TotalX = 0 on Completed: use the last position seen while running.
+        double dx = _panDx;
+        _panDx = 0;
+        if (dx == 0) return;
+
+        _isCardAnimating = true;
+        try
+        {
+            if (Math.Abs(dx) < SwipeThreshold)
+            {
+                await Task.WhenAll(
+                    AnimatePoseAsync(FrontCard, 1, 0, 0, 160),
+                    AnimatePoseAsync(BackCard, BackCardRestScale, 0, BackCardRestY, 160),
+                    AnimatePoseAsync(SecondCard, SecondCardRestScale, 0, SecondCardRestY, 160),
+                    SecondCard.FadeToAsync(1, 160),
+                    IncomingCard.TranslateToAsync(-OffscreenX, 0, 160, Easing.CubicOut));
+                return;
+            }
+
+            bool toNext = dx < 0;
+            if (toNext)
+            {
+                // Front leaves to the left; back → front; second strip → first strip.
+                await Task.WhenAll(
+                    FrontCard.TranslateToAsync(-OffscreenX, 0, 200, Easing.CubicOut),
+                    AnimatePoseAsync(BackCard, 1, 0, 0, 200),
+                    AnimatePoseAsync(SecondCard, BackCardRestScale, 0, BackCardRestY, 200));
+                SelectCard((_selectedCardIndex + 1) % Cards.Count);
+            }
+            else
+            {
+                // Previous slides in on top; front → first strip; first strip → second strip.
+                await Task.WhenAll(
+                    IncomingCard.TranslateToAsync(0, 0, 200, Easing.CubicOut),
+                    AnimatePoseAsync(FrontCard, BackCardRestScale, 0, BackCardRestY, 200),
+                    AnimatePoseAsync(BackCard, SecondCardRestScale, 0, SecondCardRestY, 200),
+                    SecondCard.FadeToAsync(0, 200));
+                SelectCard((_selectedCardIndex - 1 + Cards.Count) % Cards.Count);
+            }
+
+            // Each view now shows, in its rest pose, exactly what the moving views were showing,
+            // so resetting the transforms is invisible.
+            ResetCardTransforms();
+
+            // Going forward, a new card appears at the back of the stack: fade it in.
+            if (toNext && HasSecondPeek)
+            {
+                SecondCard.Opacity = 0;
+                _ = SecondCard.FadeToAsync(1, 180);
+            }
+        }
+        finally
+        {
+            _isCardAnimating = false;
+        }
+    }
+
+    private double CardStackWidth => CardStack.Width > 0 ? CardStack.Width : 400;
+    private double OffscreenX => CardStackWidth * 1.1;
+
+    private void ResetCardTransforms()
+    {
+        FrontCard.TranslationX = 0;
+        SetPose(FrontCard, 1, 0);
+        FrontCard.Opacity = 1;
+        SetPose(BackCard, BackCardRestScale, BackCardRestY);
+        SetPose(SecondCard, SecondCardRestScale, SecondCardRestY);
+        SecondCard.Opacity = 1;
+        IncomingCard.TranslationX = -OffscreenX;
+    }
+
+    private void ShowBackCard(DashboardCardItem? card)
+    {
+        if (!ReferenceEquals(BackCard.BindingContext, card))
+            BackCard.BindingContext = card;
+    }
+
+    private void SelectCard(int index)
+    {
+        _selectedCardIndex = index;
+        SelectedCard = Cards[index];
+        OnPropertyChanged(nameof(SelectedCard));
+        OnPropertyChanged(nameof(HasCards));
+        UpdateSelectedCard(Cards[index]);
+        UpdateCardStack();
+    }
+
+    private void UpdateCardStack()
+    {
+        int count = Cards.Count;
+        NextCard = count > 1 ? Cards[(_selectedCardIndex + 1) % count] : null;
+        ShowBackCard(NextCard);
+        SecondCard.BindingContext = count > 2 ? Cards[(_selectedCardIndex + 2) % count] : null;
+        OnPropertyChanged(nameof(NextCard));
+        OnPropertyChanged(nameof(HasFirstPeek));
+        OnPropertyChanged(nameof(HasSecondPeek));
     }
 
     private void UpdateSelectedCard(DashboardCardItem card)
@@ -176,10 +374,12 @@ public partial class HomePage : BasePage, INotifyPropertyChanged
 
             foreach (var group in card.Groups)
             {
-                foreach (var item in group.Transactions)
+                for (int i = 0; i < group.Transactions.Count; i++)
                 {
+                    DashboardTransactionItem item = group.Transactions[i];
                     item.AccentColor = card.PrimaryColor;
                     item.IsCensored = _isCensored;
+                    item.HasCardAbove = i > 0;
                 }
                 CurrentGroups.Add(group);
             }
@@ -193,10 +393,12 @@ public partial class HomePage : BasePage, INotifyPropertyChanged
             CurrentGroups.Clear();
             CurrentTransactions.Clear();
 
-            foreach (DashboardTransactionItem item in card.Transactions)
+            for (int i = 0; i < card.Transactions.Count; i++)
             {
+                DashboardTransactionItem item = card.Transactions[i];
                 item.AccentColor = card.PrimaryColor;
                 item.IsCensored = _isCensored;
+                item.HasCardAbove = i > 0;
                 CurrentTransactions.Add(item);
             }
 
@@ -231,7 +433,21 @@ public partial class HomePage : BasePage, INotifyPropertyChanged
         => await Shell.Current.GoToAsync("//history");
 
     private async void OnCardTapped(object sender, TappedEventArgs e)
-        => await Shell.Current.GoToAsync("reorder-programs");
+    {
+        // A drag that ends on the card must not count as a tap.
+        if (_isCardAnimating || (DateTime.UtcNow - _lastCardPanAt).TotalMilliseconds < 400) return;
+
+        // The touch layer sits over the whole card, so the eye button (top-right corner,
+        // 36 px inside a 24/20 padding) is hit-tested here.
+        Point? p = e.GetPosition(CardTouchLayer);
+        if (p is { } point && point.X >= CardTouchLayer.Width - 24 - 36 - 12 && point.Y <= 20 + 36 + 12)
+        {
+            OnToggleVisibilityTapped(sender, e);
+            return;
+        }
+
+        await Shell.Current.GoToAsync("reorder-programs");
+    }
 
     private async void OnTransactionTapped(object sender, TappedEventArgs e)
     {
@@ -293,6 +509,14 @@ public sealed class DashboardCardItem : INotifyPropertyChanged
     public bool ShowProgramName => IsOthersCard || string.IsNullOrWhiteSpace(LogoUrl);
     public bool IsEyeOpenVisible => !IsCensored;
     public bool IsEyeClosedVisible => IsCensored;
+
+    // Text sits on the gradient's centre (SecondaryColor): light brand colours (e.g. Smiles)
+    // get dark text so the points stay readable.
+    private bool HasLightCenter =>
+        0.2126 * SecondaryColor.Red + 0.7152 * SecondaryColor.Green + 0.0722 * SecondaryColor.Blue > 0.6;
+    public Color ContentColor => HasLightCenter ? Color.FromArgb("#1A1A1A") : Colors.White;
+    public Color SubtleContentColor => HasLightCenter ? Color.FromArgb("#CC1A1A1A") : Color.FromArgb("#DDFFFFFF");
+    public Color EyeBackgroundColor => HasLightCenter ? Color.FromArgb("#55000000") : Color.FromArgb("#33FFFFFF");
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -363,8 +587,36 @@ public sealed class DashboardTransactionItem : INotifyPropertyChanged
     public required DateOnly PurchaseDate { get; init; }
     public string? Source { get; init; }   // nome do programa — usado no card "Outros"
 
-    public Color OverdueBorderColor => IsOverdue ? Color.FromArgb("#C0392B") : Colors.Transparent;
-    public double OverdueThickness => IsOverdue ? 2 : 0;
+    // Late: the white card sits on a red one, shifted right → thick red edge on the left,
+    // thin on the other sides (TransactionCardView). Its own shadow is off: the red layer glows.
+    public Thickness CardInset => IsOverdue ? new Thickness(6, 2, 6, 2) : new Thickness(0);
+
+    // A card below another one gets a soft grey fade at the top, as if the card above cast its
+    // shadow on it. One brush per item: brushes are elements and must not be shared between views.
+    private bool _hasCardAbove;
+    public bool HasCardAbove
+    {
+        get => _hasCardAbove;
+        set
+        {
+            if (_hasCardAbove == value) return;
+            _hasCardAbove = value;
+            _cardBackground = null;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CardBackground)));
+        }
+    }
+
+    private Brush? _cardBackground;
+    public Brush CardBackground => _cardBackground ??= HasCardAbove
+        ? new LinearGradientBrush(
+            new GradientStopCollection
+            {
+                new GradientStop(Color.FromArgb("#E4E1E1"), 0f),
+                new GradientStop(Colors.White, 0.28f)
+            },
+            new Point(0, 0), new Point(0, 1))
+        : new SolidColorBrush(Colors.White);
+    public float CardShadowOpacity => IsOverdue ? 0f : 0.3f;
     public string StoreDisplay => string.IsNullOrWhiteSpace(Source) ? Store : $"{Store} • {Source}";
     public string FormattedDate => PurchaseDate.ToString("dd/MM/yyyy", CultureInfo.GetCultureInfo("pt-BR"));
 

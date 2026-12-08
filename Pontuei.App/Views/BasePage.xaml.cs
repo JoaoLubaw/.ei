@@ -13,6 +13,16 @@ public partial class BasePage : ContentPage
     private readonly ContentView _pageContent;
     private readonly BottomNavBar _navBar;
 
+    /// <summary>Height of the floating header: content starts below it.</summary>
+    public const double HeaderHeight = 86;
+
+    /// <summary>
+    /// When true (default), the first ScrollView found in the page gets top padding so it starts
+    /// below the floating header. Pages with their own fixed area under the header (HomePage)
+    /// turn it off and lay that out themselves. Must be set before the page content (XAML root attribute).
+    /// </summary>
+    public bool PadScrollForHeader { get; set; } = true;
+
     public BasePage()
     {
         InitializeComponent();
@@ -31,9 +41,11 @@ public partial class BasePage : ContentPage
         };
 
         // ─── 1. CRIANDO O HEADER GLOBAL FLUTUANTE ───
+        // Opaque (same color as the page) so scrolled content passes *under* the header
+        // instead of showing through behind the logo.
         var headerGrid = new Grid
         {
-            Padding = new Thickness(24, 16, 16, 48),
+            Padding = new Thickness(24, 16, 16, 8),
             VerticalOptions = LayoutOptions.Start, // Garante que o grid ocupe apenas o topo, sem bloquear o toque na tela toda
             ColumnDefinitions =
             {
@@ -81,6 +93,7 @@ public partial class BasePage : ContentPage
 
         headerGrid.Add(logoImage, 0);
         headerGrid.Add(settingsBorder, 1);
+        headerGrid.SetBinding(VisualElement.BackgroundColorProperty, new Binding(nameof(BackgroundColor), source: this));
 
         // ─── 2. MONTANDO O LAYOUT BASE EM CAMADAS SOBREPOSTAS ───
         _rootGrid = new Grid(); // Removi as RowDefinitions! Tudo agora compartilha o mesmo espaço.
@@ -114,13 +127,13 @@ public partial class BasePage : ContentPage
                 // Telas como a HistoryPage têm um Grid como raiz (para sobrepor o
                 // ActivityIndicator de loading por cima do ScrollView), então agora
                 // procuramos o ScrollView recursivamente em qualquer profundidade.
-                ScrollView? scroll = FindScrollView(xamlContent);
+                ScrollView? scroll = PadScrollForHeader ? FindScrollView(xamlContent) : null;
                 if (scroll != null)
                 {
                     var currentPadding = scroll.Padding;
                     if (currentPadding.Top < 100) // Evita adicionar o espaço repetidas vezes
                     {
-                        scroll.Padding = new Thickness(currentPadding.Left, currentPadding.Top + 86, currentPadding.Right, currentPadding.Bottom);
+                        scroll.Padding = new Thickness(currentPadding.Left, currentPadding.Top + HeaderHeight, currentPadding.Right, currentPadding.Bottom);
                     }
                 }
 

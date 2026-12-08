@@ -1,4 +1,4 @@
-using Pontuei.Shared.Dtos.Objects; // <-- Adicione isso para conhecer o LoyaltyProgramDto
+using Pontuei.Shared.Dtos.Objects;
 
 namespace Pontuei.App.Controls;
 
@@ -8,7 +8,6 @@ public partial class BottomNavBar : ContentView
     private static readonly Color GradientLight = Color.FromArgb("#4E8A61");
 
     private NavTab _currentTab = NavTab.Home;
-    private bool _isAnimating;
     private int _unreadCount = 0;
 
     public enum NavTab { Home, Notifications, History, Details, Settings, ReorderPrograms }
@@ -26,7 +25,7 @@ public partial class BottomNavBar : ContentView
     public BottomNavBar()
     {
         InitializeComponent();
-        ApplyTabState(animate: false);
+        ApplyTabState();
     }
 
     private Page? CurrentPage => Application.Current?.Windows.FirstOrDefault()?.Page;
@@ -34,8 +33,6 @@ public partial class BottomNavBar : ContentView
     // ── Ação do FAB Atualizada ────────────────────────────────────────────
     private async void OnFabTapped(object sender, TappedEventArgs e)
     {
-        System.Diagnostics.Debug.WriteLine($"FAB Tapped! Current Tab: {_currentTab}");
-
         if (_currentTab == NavTab.Home)
         {
             var navParams = new Dictionary<string, object>();
@@ -56,40 +53,35 @@ public partial class BottomNavBar : ContentView
 
     private async void OnViewPastTransactionsTapped(object sender, TappedEventArgs e)
     {
-        if (_currentTab == NavTab.History || _isAnimating) return;
+        if (_currentTab == NavTab.History) return;
         await NavigateToTab(NavTab.History);
     }
 
     private async void OnViewNotificationsTapped(object sender, TappedEventArgs e)
     {
-        if (_currentTab == NavTab.Notifications || _isAnimating) return;
+        if (_currentTab == NavTab.Notifications) return;
         await NavigateToTab(NavTab.Notifications);
     }
 
     private async Task NavigateToTab(NavTab tab)
     {
-        _currentTab = tab;
-        _ = ApplyTabStateAsync(animate: true);
+        // Each page has its own nav bar: the destination page sets its tab state on appearing,
+        // so this one just switches instantly (an animation here would only compete with the
+        // page transition).
+        SetActiveTab(tab);
 
         if (tab == NavTab.Notifications) await Shell.Current.GoToAsync("//notifications");
         else if (tab == NavTab.History) await Shell.Current.GoToAsync("//history");
         else await Shell.Current.GoToAsync("//home");
     }
 
-    private void ApplyTabState(bool animate)
+    public void SetActiveTab(NavTab tab)
     {
-        bool isNotifications = _currentTab == NavTab.Notifications;
-        NavGradientLeft.Color = GradientDark;
-        NavGradientRight.Color = isNotifications ? GradientLight : GradientDark;
-
-        BellIcon.IsVisible = !isNotifications;
-        BellSelectedIcon.IsVisible = isNotifications;
-        FabPlusLabel.IsVisible = !isNotifications;
-        FabHomeIcon.IsVisible = isNotifications;
-        RefreshBadgeVisibility();
+        _currentTab = tab;
+        ApplyTabState();
     }
 
-    private async Task ApplyTabStateAsync(bool animate)
+    private void ApplyTabState()
     {
         bool isNotifications = _currentTab == NavTab.Notifications;
         bool isHistory = _currentTab == NavTab.History;
@@ -103,45 +95,8 @@ public partial class BottomNavBar : ContentView
         FabHomeIcon.IsVisible = _currentTab != NavTab.Home;
         RefreshBadgeVisibility();
 
-        var targetLeft = isHistory ? GradientLight : GradientDark;
-        var targetRight = isNotifications ? GradientLight : GradientDark;
-
-        if (!animate)
-        {
-            NavGradientLeft.Color = targetLeft;
-            NavGradientRight.Color = targetRight;
-            return;
-        }
-
-        _isAnimating = true;
-        var startLeft = NavGradientLeft.Color;
-        var startRight = NavGradientRight.Color;
-        var tcs = new TaskCompletionSource<bool>();
-        var animation = new Animation(progress =>
-        {
-            NavGradientLeft.Color = InterpolateColor(startLeft, targetLeft, progress);
-            NavGradientRight.Color = InterpolateColor(startRight, targetRight, progress);
-        }, 0, 1, Easing.CubicInOut);
-
-        animation.Commit(this, "NavGradientAnimation", length: 150, finished: (_, _) => tcs.TrySetResult(true));
-        await tcs.Task;
-
-        NavGradientLeft.Color = targetLeft;
-        NavGradientRight.Color = targetRight;
-        _isAnimating = false;
-    }
-
-    private static Color InterpolateColor(Color from, Color to, double t) =>
-        Color.FromRgba(
-            from.Red + (to.Red - from.Red) * t,
-            from.Green + (to.Green - from.Green) * t,
-            from.Blue + (to.Blue - from.Blue) * t,
-            from.Alpha + (to.Alpha - from.Alpha) * t);
-
-    public async Task SetActiveTab(NavTab tab, bool animate = true)
-    {
-        _currentTab = tab;
-        await ApplyTabStateAsync(animate);
+        NavGradientLeft.Color = isHistory ? GradientLight : GradientDark;
+        NavGradientRight.Color = isNotifications ? GradientLight : GradientDark;
     }
 
     public void UpdateUnreadBadge(int count)
