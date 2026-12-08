@@ -116,6 +116,12 @@ public class TransactionDto
     [JsonPropertyName("transactionId")]
     public Guid TransactionId { get; set; }
 
+    /// <summary>
+    /// Program the transaction belongs to (name, colors and logo for lists and the home "Outros" card).
+    /// </summary>
+    [JsonPropertyName("loyaltyProgram")]
+    public LoyaltyProgramDto? LoyaltyProgram { get; set; }
+
     [JsonPropertyName("userId")]
     public Guid UserId { get; set; }
 

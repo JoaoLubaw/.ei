@@ -14,8 +14,6 @@ public static partial class ValidationUtils
     [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$", RegexOptions.Compiled | RegexOptions.IgnoreCase)]
     private static partial Regex EmailRegex();
 
-    [GeneratedRegex(@"^(?=.*\d)(?=.*[a-z])(?=.*[A-Z])(?=.*[!@#$%^&*(),.?""':{}|<>])[A-Za-z\d!@#$%^&*(),.?""':{}|<>]{8,}$", RegexOptions.Compiled)]
-    private static partial Regex PasswordRegex();
 
     [GeneratedRegex(@"^\+?[1-9]\d{1,14}$", RegexOptions.Compiled)]
     private static partial Regex PhoneNumberRegex();
@@ -30,18 +28,20 @@ public static partial class ValidationUtils
         return EmailRegex().IsMatch(email);
     }
 
-    // Validates a password with:
-    // - At least 8 characters,
-    // - One uppercase letter,
-    // - One lowercase letter,
-    // - One number,
-    // - And one special character
+    /// <summary>
+    /// Password policy shared by the API and the app: at least 8 characters, with an uppercase letter,
+    /// a lowercase letter, a digit and a special character (any character that is not a letter or digit,
+    /// e.g. - _ ! @ #). Accented letters are allowed.
+    /// </summary>
     public static bool IsValidPassword(string? password)
     {
-        if (string.IsNullOrEmpty(password))
+        if (string.IsNullOrEmpty(password) || password.Length < 8)
             return false;
 
-        return PasswordRegex().IsMatch(password);
+        return password.Any(char.IsUpper)
+            && password.Any(char.IsLower)
+            && password.Any(char.IsDigit)
+            && password.Any(c => !char.IsLetterOrDigit(c));
     }
 
     /// <summary>
