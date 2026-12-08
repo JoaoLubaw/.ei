@@ -47,7 +47,7 @@ public class ConfigurationRepository : BaseRepository, IConfigurationRepository
     /// </summary>
     public Task<Configuration> UpdateAsync(Configuration configuration, UpdateConfigurationRequestDto dto, string updatedBy)
     {
-        _dbContext.Attach(configuration);
+        EnsureTracked(configuration);
 
         if (dto.ConfigurationDescription != null && dto.ConfigurationDescription != configuration.ConfigurationDescription)
         {

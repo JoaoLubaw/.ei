@@ -77,7 +77,7 @@ public class LoyaltyProgramRepository : BaseRepository, ILoyaltyProgramRepositor
     /// </summary>
     public Task<LoyaltyProgram> UpdateAsync(LoyaltyProgram loyaltyProgram, UpdateLoyaltyProgramRequestDto updateDto, string updatedBy)
     {
-        _dbContext.Attach(loyaltyProgram);
+        EnsureTracked(loyaltyProgram);
 
         if (updateDto.LoyaltyProgramName != null && updateDto.LoyaltyProgramName != loyaltyProgram.LoyaltyProgramName)
         {
@@ -118,7 +118,7 @@ public class LoyaltyProgramRepository : BaseRepository, ILoyaltyProgramRepositor
     /// </summary>
     public Task<bool> ToggleActiveAsync(LoyaltyProgram loyaltyProgram, string updatedBy)
     {
-        _dbContext.Attach(loyaltyProgram);
+        EnsureTracked(loyaltyProgram);
 
         loyaltyProgram.LoyaltyProgramIsActive = !loyaltyProgram.LoyaltyProgramIsActive;
         _dbContext.Entry(loyaltyProgram).Property(lp => lp.LoyaltyProgramIsActive).IsModified = true;

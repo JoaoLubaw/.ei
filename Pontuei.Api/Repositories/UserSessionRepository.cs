@@ -95,7 +95,7 @@ public class UserSessionRepository : BaseRepository, IUserSessionRepository
         string updatedBy
     )
     {
-        _dbContext.Attach(userSession);
+        EnsureTracked(userSession);
 
         if (!string.IsNullOrEmpty(refreshTokenHash))
         {
@@ -142,7 +142,7 @@ public class UserSessionRepository : BaseRepository, IUserSessionRepository
     /// </summary>
     public Task RevokeAsync(UserSession userSession, string revokedBy)
     {
-        _dbContext.Attach(userSession);
+        EnsureTracked(userSession);
 
         userSession.UserSessionIsRevoked = true;
         userSession.UpdateTime = DateTime.UtcNow;
@@ -185,7 +185,7 @@ public class UserSessionRepository : BaseRepository, IUserSessionRepository
     /// </summary>
     public Task SetPushNotificationTokenAsync(UserSession userSession, string? token, string updatedBy)
     {
-        _dbContext.Attach(userSession);
+        EnsureTracked(userSession);
 
         userSession.UserSessionPushNotificationToken = token;
         userSession.UpdateTime = DateTime.UtcNow;
