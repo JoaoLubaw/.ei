@@ -22,7 +22,7 @@ Never edit a migration that was already applied anywhere; add a new one.
 
 ## How it runs
 
-`db-migrator/migrate.sh` runs as the one-shot `pontuei-db-migrate` service on every `docker compose up`
+`database/migrations/auto-migrator.sh` runs as the one-shot `pontuei-db-migrate` service on every `docker compose up`
 when `AUTO_MIGRATE=true` (set in `.env`). It reads the current version, applies the file whose `<from>`
 matches, checks that `db_version` moved to `<to>`, and repeats until no file matches. Each file runs in a
 single transaction, so a failing migration leaves the database untouched. The API only starts after the

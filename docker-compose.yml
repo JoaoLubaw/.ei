@@ -101,14 +101,15 @@ services:
   # ============================================================
   # DATABASE MIGRATIONS - one-shot, on every `docker compose up`
   # Walks public.db_version through database/migrations/migrate_<from>_to_<to>.sql
-  # (db-migrator/migrate.sh). The API only starts after it exits successfully.
+  # (database/migrations/auto-migrator.sh). The API only starts after it exits successfully.
   # Enabled with AUTO_MIGRATE=true in .env.
   # ============================================================
   pontuei-db-migrate:
     image: postgres:17
     container_name: pontuei-db-migrate
     restart: "no"
-    entrypoint: ["sh", "/database/migrations/auto-migrator.sh"]
+    # database/migrations is mounted at /migrations (the script and the .sql files)
+    entrypoint: ["sh", "/migrations/auto-migrator.sh"]
     environment:
       AUTO_MIGRATE: ${AUTO_MIGRATE:-false}
       DB_HOST: pontuei-db
@@ -118,7 +119,6 @@ services:
       DB_NAME: pontuei
     volumes:
       - ./database/migrations:/migrations:ro
-      - ./db-migrator/migrate.sh:/migrate.sh:ro
     depends_on:
       pontuei-db:
         condition: service_healthy
