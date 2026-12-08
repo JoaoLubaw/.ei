@@ -25,6 +25,9 @@ VALUES
 ;	
 
 -- Versions insertions.
-INSERT INTO public.db_version (version_number, version_notes) VALUES 
-    ('1.0.0', 'First database version.')
+-- Keep in sync with database/migrations: a fresh database is created directly at the latest version,
+-- so every migrate_<from>_to_<to>.sql must also be applied to these baseline scripts and listed here.
+INSERT INTO public.db_version (version_number, version_notes) VALUES
+    ('1.0.0', 'First database version.'),
+    ('1.0.1', 'Date-time columns converted to timestamptz')
 ;

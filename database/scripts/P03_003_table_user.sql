@@ -17,7 +17,7 @@ CREATE TABLE public."user"
 	user_password_hash varchar(256) NOT NULL,	-- Bcrypt hash of the user password.
 	
 	user_email_verified boolean NOT NULL   DEFAULT False,	-- Whether the user has confirmed their email address.
-	user_email_verified_at timestamp NULL,	-- Timestamp of email confirmation.
+	user_email_verified_at timestamptz NULL,	-- Timestamp of email confirmation.
 	
 	user_push_notifications_enabled boolean NOT NULL   DEFAULT True,	-- Whether the user opted in to push notifications.
 	user_email_notifications_enabled boolean NOT NULL   DEFAULT True,	-- Whether the user opted in to email notifications.
@@ -25,12 +25,12 @@ CREATE TABLE public."user"
 	user_is_admin boolean NOT NULL   DEFAULT False,	-- Whether the user has admin privileges.
 
 	user_accepted_terms boolean NOT NULL   DEFAULT True,	-- Whether the user has accepted the terms and conditions.
-	user_accepted_terms_at timestamp NOT NULL,	-- Timestamp of terms and conditions acceptance.
+	user_accepted_terms_at timestamptz NOT NULL,	-- Timestamp of terms and conditions acceptance.
 	user_accepted_terms_version varchar(20) NOT NULL,	-- Version of the terms and conditions accepted by the user.
 	
 	-- Audit columns
-	row_creation_time timestamp NOT NULL   DEFAULT CURRENT_TIMESTAMP,	-- Row creation time.
-	row_update_time timestamp NOT NULL   DEFAULT CURRENT_TIMESTAMP,	-- Row last update time.
+	row_creation_time timestamptz NOT NULL   DEFAULT CURRENT_TIMESTAMP,	-- Row creation time.
+	row_update_time timestamptz NOT NULL   DEFAULT CURRENT_TIMESTAMP,	-- Row last update time.
 	row_creation_user varchar(256) NOT NULL   DEFAULT 'system',	-- The user that inserted row.
 	row_update_user varchar(256) NOT NULL   DEFAULT 'system',	-- The user that last updated row.
 	row_is_deleted boolean NOT NULL   DEFAULT False	-- Row has been removed.

@@ -17,11 +17,11 @@ CREATE TABLE public.notification
 	notification_points_amount integer NULL,	-- Point amount referenced in the notification, if applicable.
 	
 	notification_is_read boolean NOT NULL   DEFAULT False,	-- Whether the user has read this notification.
-	notification_read_at timestamp NULL,	-- Timestamp when the notification was marked as read.
+	notification_read_at timestamptz NULL,	-- Timestamp when the notification was marked as read.
 	
 	-- Audit columns
-	row_creation_time timestamp NOT NULL   DEFAULT CURRENT_TIMESTAMP,	-- Row creation time.
-	row_update_time timestamp NOT NULL   DEFAULT CURRENT_TIMESTAMP,	-- Row last update time.
+	row_creation_time timestamptz NOT NULL   DEFAULT CURRENT_TIMESTAMP,	-- Row creation time.
+	row_update_time timestamptz NOT NULL   DEFAULT CURRENT_TIMESTAMP,	-- Row last update time.
 	row_creation_user varchar(256) NOT NULL   DEFAULT 'system',	-- The user that inserted row.
 	row_update_user varchar(256) NOT NULL   DEFAULT 'system',	-- The user that last updated row.
 	row_is_deleted boolean NOT NULL   DEFAULT False	-- Row has been removed.

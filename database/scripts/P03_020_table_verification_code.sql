@@ -18,15 +18,15 @@ CREATE TABLE public.verification_code
 	verification_code_hash varchar(256) NOT NULL,	-- Hash of the 6-digit numeric verification code sent to the user.
 	verification_code_type smallint NOT NULL,	-- Code purpose. 0 = Email confirmation (post-registration). 1 = Password reset.
 
-	verification_code_expires_at timestamp NOT NULL,	-- Timestamp after which this code is no longer valid.
-	verification_code_used_at timestamp NULL,	-- Timestamp when the code was successfully consumed. NULL if not yet used.
+	verification_code_expires_at timestamptz NOT NULL,	-- Timestamp after which this code is no longer valid.
+	verification_code_used_at timestamptz NULL,	-- Timestamp when the code was successfully consumed. NULL if not yet used.
 
 	verification_code_payload varchar(256) NULL,	-- Optional: Additional data associated with the verification code. Can be used to store context or metadata.
 	verification_code_failed_attempts smallint NOT NULL DEFAULT 0,	-- Count of failed attempts to use this code. Can be used for rate limiting or security purposes.
 	
 	-- Audit columns
-	row_creation_time timestamp NOT NULL   DEFAULT CURRENT_TIMESTAMP,	-- Row creation time.
-	row_update_time timestamp NOT NULL   DEFAULT CURRENT_TIMESTAMP,	-- Row last update time.
+	row_creation_time timestamptz NOT NULL   DEFAULT CURRENT_TIMESTAMP,	-- Row creation time.
+	row_update_time timestamptz NOT NULL   DEFAULT CURRENT_TIMESTAMP,	-- Row last update time.
 	row_creation_user varchar(256) NOT NULL   DEFAULT 'system',	-- The user that inserted row.
 	row_update_user varchar(256) NOT NULL   DEFAULT 'system',	-- The user that last updated row.
 	row_is_deleted boolean NOT NULL   DEFAULT False	-- Row has been removed.

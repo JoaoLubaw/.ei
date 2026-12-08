@@ -8,7 +8,7 @@ CREATE TABLE public.user_session
     user_id UUID NOT NULL,
     
     user_session_refresh_token varchar(255) NOT NULL,
-    user_session_refresh_token_expires_at timestamp NOT NULL,
+    user_session_refresh_token_expires_at timestamptz NOT NULL,
     
     user_session_device_info varchar(255) NULL, -- Optional: 'iPhone 13', 'Chrome on Windows', etc.
     user_session_ip_address varchar(45) NULL,   -- IPv4 or IPv6
@@ -18,8 +18,8 @@ CREATE TABLE public.user_session
     user_session_push_notification_token varchar(255) NULL, -- Optional: Token for push notifications (e.g., Firebase Cloud Messaging)
     
 	-- Audit columns
-	row_creation_time timestamp NOT NULL   DEFAULT CURRENT_TIMESTAMP,	-- Row creation time.
-	row_update_time timestamp NOT NULL   DEFAULT CURRENT_TIMESTAMP,	-- Row last update time.
+	row_creation_time timestamptz NOT NULL   DEFAULT CURRENT_TIMESTAMP,	-- Row creation time.
+	row_update_time timestamptz NOT NULL   DEFAULT CURRENT_TIMESTAMP,	-- Row last update time.
 	row_creation_user varchar(256) NOT NULL   DEFAULT 'system',	-- The user that inserted row.
 	row_update_user varchar(256) NOT NULL   DEFAULT 'system',	-- The user that last updated row.
 	row_is_deleted boolean NOT NULL   DEFAULT False	-- Row has been removed.

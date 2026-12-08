@@ -51,3 +51,5 @@ for f in P04*.sql; do
     echo "$f"
     psql -v ON_ERROR_STOP=1 -U pontuei -d pontuei -f "$f"
 done
+# Baseline only (db_version = 1.0.0). Newer versions are applied by the
+# pontuei-db-migrate service (db-migrator/migrate.sh) on every `docker compose up`.
