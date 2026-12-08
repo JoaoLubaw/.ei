@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 The repo has three .NET projects (no `.sln` file — each `.csproj` is built directly):
 
 - **`Pontuei.Api/`** — ASP.NET Core Web API backend (net10.0).
-- **`Pontuei.App/`** — .NET MAUI mobile/desktop client (Android/iOS/MacCatalyst/Windows), net10.0.
+- **`Pontuei.App/`** — .NET MAUI client, **Android only** (`net10.0-android`; Firebase Auth/Messaging and the Google sign-in flow are Android-specific).
 - **`Pontuei.Shared/`** — class library referenced by both `Api` and `App`: DTOs (`Dtos/Objects`, `Dtos/Requests`, `Dtos/Responses`), `Enums`, and shared validation helpers (`Commons/ValidationUtils.cs`). This is the contract between client and server — request/response DTOs live here, not duplicated per project.
 
 Supporting infra lives alongside the code: `database/` (raw SQL baseline + migrations, no EF migrations), `caddy/` (reverse proxy config for prod), `docker-compose.yml` / `docker-compose.prod.yml`, and `assets/` (loyalty program logos, brand assets — mounted read-only into the API container and served by the API at `/static/logos`).
@@ -52,13 +52,15 @@ To change the schema, do all three in the same change: (1) add a migration `data
 
 ### MAUI app (`Pontuei.App`)
 
-Requires the MAUI workload (`dotnet workload install maui` / `android`) and pins the SDK via `Pontuei.App/global.json` (10.0.0). Local config (`appsettings.Local.json`, gitignored) is loaded at runtime by `AppConfig.Initialize()` and must define `Api:BaseUrl`, `Storage:BaseUrl`, `Google:WebClientId` — see `Pontuei.App/appsettings.Template.json`.
+Requires the `maui-android` workload (`dotnet workload install maui-android`) and pins the SDK via `Pontuei.App/global.json` (10.0.0). Two gitignored files are needed: `appsettings.Local.json` (loaded at runtime by `AppConfig.Initialize()`; must define `Api:BaseUrl`, `Storage:BaseUrl`, `Google:WebClientId` — see `appsettings.Template.json`) and `google-services.json` (Firebase config, `GoogleServicesJson` build item; its `package_name` must equal the `ApplicationId`, `com.pontuei.app`). No Firebase ids or keys belong in source code.
+
+Local HTTP: release builds only allow HTTPS; `network_security_config.xml` permits plain HTTP just for `10.0.2.2` (emulator → host) and `localhost` (physical phone with `adb reverse tcp:5000 tcp:5000` and `adb reverse tcp:8333 tcp:8333`). `STORAGE_PUBLIC_ENDPOINT` must be one of those hosts locally, or media URLs won't load.
 
 ```bash
 dotnet build Pontuei.App/Pontuei.App.csproj -f net10.0-android
 ```
 
-CI builds the Android APK inside Docker (`Pontuei.App/Build/Android/Dockerfile`), which generates `appsettings.Local.json`/`google-services.json` from build args before restoring/publishing — see `.github/workflows/app-distribute.yml`. There's also a `pontuei-app-builder` service in `docker-compose.yml` for local APK builds (`docker compose --profile build-only run pontuei-app-builder`, output lands in `./dist/app`).
+CI builds the Android APK inside Docker (`Pontuei.App/Build/Android/Dockerfile`): it installs `maui-android`, writes `appsettings.Local.json`/`google-services.json` from build args, installs the Android SDK (`-t:InstallAndroidDependencies`) and publishes a Release `.apk` (`AndroidPackageFormat=apk`). Its `export` stage contains only `com.pontuei.app-Signed.apk` (`docker build --target export --output type=local,dest=dist/app ...`) — see `.github/workflows/app-distribute.yml`. The `pontuei-app-builder` compose service (`build-only` profile, `runner` target) does the same locally (`docker compose --profile build-only run --rm pontuei-app-builder`, output in `./dist/app`).
 
 ### CI/CD
 
@@ -99,7 +101,9 @@ All entities inherit `BaseEntity` (`Models/BaseEntity.cs`): audit columns (`row_
 
 ### Client (`Pontuei.App`)
 
-- `Services/Api/ApiClient.cs` is the single HTTP wrapper: attaches the bearer token (skipped only for the anonymous auth routes listed in `AnonymousAuthRoutes` — login, register, refresh, logout, forgot/verify-reset-code/reset-password; authenticated ones like `auth/verify-email`, `auth/change-password` and `auth/sessions/{id}/push-token` do get it), transparently retries once on `401` via `AuthApiService.RefreshTokenAsync()`, and shows a toast + logs the user out (`Shell.Current.GoToAsync("//auth")`) if refresh fails. Feature-specific services (`AuthApiService`, `UserApiService`, `TransactionApiService`, `LoyaltyProgramsApiService`, `NotificationApiService`) sit on top of it and are the only things pages should call directly.
+- `Services/Api/ApiClient.cs` is the single HTTP wrapper: attaches the bearer token (skipped only for the anonymous auth routes listed in `AnonymousAuthRoutes` — login, register, refresh, logout, forgot/verify-reset-code/reset-password; authenticated ones like `auth/verify-email`, `auth/change-password` and `auth/sessions/{id}/push-token` do get it). On `401` it refreshes **once for all concurrent requests** (`SemaphoreSlim`; the API rotates refresh tokens, so parallel refreshes would log the user out), retries the request, and if refresh fails logs out and goes to `//auth`. Errors show a toast unless `suppressToast` is set. `BuildQueryString` flattens nested objects to `Filters.X=...` with invariant culture (dates `yyyy-MM-dd`), matching the API's `[FromQuery]` binding.
+- `Services/AuthService.cs` (static) holds the session (access/refresh token, user id, session id) in `SecureStorage` and registers the device's FCM token with the session (`RegisterPushTokenAsync`): after login/registration/Google sign-in (asking the Android 13+ notification permission), on app start when already logged in, and on `TokenChanged` (`App.xaml.cs`). Push notifications use the `pontuei_default_channel` channel (`MainActivity`, manifest meta-data); Firebase is initialized by Plugin.Firebase from `google-services.json`.
+- Navigation data between pages goes through Shell query parameters; pages that edit data passed by reference (e.g. `TransactionMediaPage`) work on a copy so "Cancelar" discards changes. Feature-specific services (`AuthApiService`, `UserApiService`, `TransactionApiService`, `LoyaltyProgramsApiService`, `NotificationApiService`) sit on top of it and are the only things pages should call directly.
 - Pages are registered as MAUI DI services in `MauiProgram.cs` and navigated via `Shell` routes (see `AppShell.xaml`).
 - Config (API base URL, storage base URL, Google client ID) is not compiled in; it's read at runtime from `appsettings.Local.json` (gitignored) by `AppConfig`, generated per-environment at CI build time or copied locally from `appsettings.Template.json`.
 
