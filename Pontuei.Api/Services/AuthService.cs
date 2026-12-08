@@ -568,10 +568,11 @@ public class AuthService : IAuthService
     /// </summary>
     private async Task<ApiResult<LoginResponseDto>> IssueSessionAsync(User user, TimeSpan lifetime, string? deviceInfo, string? ipAddress, string? pushNotificationToken)
     {
-        string accessToken = await _tokenService.GenerateAccessToken(user);
         string refreshToken = _tokenService.GenerateRefreshToken();
         DateTime expiration = DateTime.UtcNow.Add(lifetime);
 
+        // The session id is generated on Add, so it can be embedded in the access token
+        // (lets "change password" keep the current session while revoking the others).
         UserSession session = await _userSessionRepository.CreateAsync(
             userId: user.UserId,
             refreshTokenHash: ValidationUtils.HashToken(refreshToken),
@@ -581,6 +582,8 @@ public class AuthService : IAuthService
             pushNotificationToken: pushNotificationToken,
             createdBy: user.UserId.ToString()
         );
+
+        string accessToken = await _tokenService.GenerateAccessToken(user, session.UserSessionId);
 
         bool saved = await _unitOfWork.CommitAsync();
 

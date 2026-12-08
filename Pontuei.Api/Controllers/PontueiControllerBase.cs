@@ -24,6 +24,15 @@ public abstract class PontueiControllerBase : ControllerBase
         return Guid.TryParse(raw, out Guid id) ? id : null;
     }
 
+    /// <summary>
+    /// Id of the session the caller's access token belongs to (<c>session_id</c> claim), if present.
+    /// </summary>
+    protected Guid? CurrentSessionId()
+    {
+        string? raw = User.Claims.FirstOrDefault(c => c.Type == Pontuei.Api.Interfaces.Services.ITokenService.SessionIdClaim)?.Value;
+        return Guid.TryParse(raw, out Guid id) ? id : null;
+    }
+
     protected string? CurrentUserName() =>
         User.Claims.FirstOrDefault(c => c.Type == "name")?.Value
         ?? User.Identity?.Name;

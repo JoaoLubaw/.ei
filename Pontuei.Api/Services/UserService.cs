@@ -354,7 +354,7 @@ public class UserService : IUserService
     /// <summary>
     /// Changes the password after verifying the current one, revoking every session.
     /// </summary>
-    public async Task<ApiResult<UserDto>> ChangePasswordAsync(Guid userId, ChangePasswordRequestDto dto, Guid currentUserId)
+    public async Task<ApiResult<UserDto>> ChangePasswordAsync(Guid userId, ChangePasswordRequestDto dto, Guid currentUserId, Guid? currentSessionId = null)
     {
         User? loggedUser = await _userRepository.GetByIdAsync(currentUserId);
 
@@ -394,10 +394,12 @@ public class UserService : IUserService
 
         User updatedUser = await _userRepository.UpdatePasswordAsync(userToUpdate, BCrypt.Net.BCrypt.HashPassword(dto.NewPassword), loggedUser.UserName);
 
-        await _userSessionRepository.RevokeAllByUserIdAsync(userToUpdate, loggedUser.UserName);
+        // Users changing their own password stay logged in on this device; every other session is revoked.
+        Guid? keepSessionId = userId == currentUserId ? currentSessionId : null;
+        await _userSessionRepository.RevokeAllByUserIdAsync(userToUpdate, loggedUser.UserName, keepSessionId);
         await _unitOfWork.CommitAsync();
 
-        _logger.LogInformation("Password changed and all sessions revoked for user: {UserId}", userToUpdate.UserId);
+        _logger.LogInformation("Password changed for user {UserId}; other sessions revoked.", userToUpdate.UserId);
 
         return new ApiResult<UserDto>(InternalResultCode.NO_ERROR, HttpStatusCode.OK, updatedUser.Adapt<UserDto>());
     }

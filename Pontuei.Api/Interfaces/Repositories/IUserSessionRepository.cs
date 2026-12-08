@@ -66,7 +66,7 @@ public interface IUserSessionRepository
     /// Called on password change or account deletion.
     /// Returns the number of rows affected.
     /// </summary>
-    Task RevokeAllByUserIdAsync(User user, string revokedBy);
+    Task RevokeAllByUserIdAsync(User user, string revokedBy, Guid? exceptSessionId = null);
 
     /// <summary>
     /// Updates the push-notification token for the given session.

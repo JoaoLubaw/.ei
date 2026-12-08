@@ -160,10 +160,11 @@ public class UserSessionRepository : BaseRepository, IUserSessionRepository
     /// Called on password change or account deletion.
     /// Returns the number of rows affected.
     /// </summary>
-    public async Task RevokeAllByUserIdAsync(User user, string revokedBy)
+    public async Task RevokeAllByUserIdAsync(User user, string revokedBy, Guid? exceptSessionId = null)
     {
         List<UserSession> sessionsToRevoke = await _dbContext.UserSessions
-           .Where(s => s.UserId == user.UserId && s.UserSessionIsRevoked == false && !s.IsDeleted && s.UserSessionRefreshTokenExpiration > DateTime.UtcNow)
+           .Where(s => s.UserId == user.UserId && s.UserSessionIsRevoked == false && !s.IsDeleted && s.UserSessionRefreshTokenExpiration > DateTime.UtcNow
+                && (exceptSessionId == null || s.UserSessionId != exceptSessionId))
            .ToListAsync();
 
         foreach (UserSession session in sessionsToRevoke)

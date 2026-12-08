@@ -392,7 +392,7 @@ public class AuthController : PontueiControllerBase
     /// Changes the authenticated user's password after verifying the current one.
     /// </summary>
     /// <remarks>
-    /// Invalidates all existing sessions on success.
+    /// Keeps the current session and revokes every other one.
     /// </remarks>
     /// <response code="200">Password changed successfully.</response>
     /// <response code="400">Current password does not match, or the new password is invalid.</response>
@@ -412,7 +412,7 @@ public class AuthController : PontueiControllerBase
 
         try
         {
-            ApiResult<UserDto> apiResult = await _userService.ChangePasswordAsync(currentUserId.Value, requestDto, currentUserId.Value);
+            ApiResult<UserDto> apiResult = await _userService.ChangePasswordAsync(currentUserId.Value, requestDto, currentUserId.Value, CurrentSessionId());
             return ToActionResult(apiResult);
         }
         catch (Exception ex)

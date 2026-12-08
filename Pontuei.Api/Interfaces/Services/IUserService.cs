@@ -49,7 +49,11 @@ public interface IUserService
     /// </summary>
     /// <exception cref="KeyNotFoundException">Thrown when the user is not found.</exception>
     /// <exception cref="UnauthorizedAccessException">Thrown when <c>currentPassword</c> does not match.</exception>
-    Task<ApiResult<UserDto>> ChangePasswordAsync(Guid userId, ChangePasswordRequestDto dto, Guid currentUserId);
+    /// <summary>
+    /// Changes the password and revokes the user's other sessions; when users change their own password,
+    /// <paramref name="currentSessionId"/> (the session making the request) is kept.
+    /// </summary>
+    Task<ApiResult<UserDto>> ChangePasswordAsync(Guid userId, ChangePasswordRequestDto dto, Guid currentUserId, Guid? currentSessionId = null);
 
     /// <summary>
     /// Soft-deletes the user account and revokes all active sessions.

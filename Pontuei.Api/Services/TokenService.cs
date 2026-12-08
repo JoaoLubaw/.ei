@@ -21,7 +21,7 @@ public class TokenService : ITokenService
         _configurationService = configurationService;
     }
 
-    public async Task<string> GenerateAccessToken(User user)
+    public async Task<string> GenerateAccessToken(User user, Guid sessionId)
     {
         JwtSecurityTokenHandler tokenHandler = new JwtSecurityTokenHandler();
         byte[] key = Encoding.UTF8.GetBytes(_configuration["JWT:Secret"]!);
@@ -32,6 +32,7 @@ public class TokenService : ITokenService
             new Claim(ClaimTypes.NameIdentifier, user.UserId.ToString()),
             new Claim("name", user.UserName),
             new Claim("email", user.UserEmail),
+            new Claim(ITokenService.SessionIdClaim, sessionId.ToString()),
         };
 
         if (user.UserIsAdmin)
