@@ -23,6 +23,10 @@ public class UserService : IUserService
     private readonly IUserSessionRepository _userSessionRepository;
     private readonly IUnitOfWork _unitOfWork;
     private readonly IEmailService _emailService;
+    private readonly ITransactionRepository _transactionRepository;
+    private readonly INotificationRepository _notificationRepository;
+    private readonly IUserLoyaltyProgramRepository _userLoyaltyProgramRepository;
+    private readonly IStorageService _storageService;
     private readonly ILogger<UserService> _logger;
 
     public UserService(
@@ -31,6 +35,10 @@ public class UserService : IUserService
         IUserSessionRepository userSessionRepository,
         IUnitOfWork unitOfWork,
         IEmailService emailService,
+        ITransactionRepository transactionRepository,
+        INotificationRepository notificationRepository,
+        IUserLoyaltyProgramRepository userLoyaltyProgramRepository,
+        IStorageService storageService,
         ILogger<UserService> logger)
     {
         _userRepository = userRepository;
@@ -38,6 +46,10 @@ public class UserService : IUserService
         _userSessionRepository = userSessionRepository;
         _unitOfWork = unitOfWork;
         _emailService = emailService;
+        _transactionRepository = transactionRepository;
+        _notificationRepository = notificationRepository;
+        _userLoyaltyProgramRepository = userLoyaltyProgramRepository;
+        _storageService = storageService;
         _logger = logger;
     }
 
@@ -405,7 +417,14 @@ public class UserService : IUserService
     }
 
     /// <summary>
-    /// Deletes the account: soft-delete with anonymized personal data, and revokes every session.
+    /// Deletes the account (privacy policy / Play Store "account deletion"):
+    /// <list type="bullet">
+    /// <item>personal data anonymized on the user row (soft delete, frees the e-mail);</item>
+    /// <item>transactions, their receipts and notifications permanently removed;</item>
+    /// <item>enrolled programs removed and every session revoked (revoked sessions are purged
+    /// by the daily job after 30 days);</item>
+    /// <item>receipt files removed from storage once the database commit succeeded.</item>
+    /// </list>
     /// </summary>
     public async Task<ApiResult<EmptyDto>> DeleteAccountAsync(Guid userId, Guid currentUserId)
     {
@@ -432,12 +451,29 @@ public class UserService : IUserService
 
         string deletedBy = loggedUser.UserId.ToString();
 
+        // One commit: either the whole account goes or nothing changes.
+        await _notificationRepository.RemoveAllByUserIdAsync(userToDelete.UserId);
+        List<string> receiptFiles = await _transactionRepository.RemoveAllByUserIdAsync(userToDelete.UserId);
+        await _userLoyaltyProgramRepository.DeleteAllUserLoyaltyProgramsAsync(userToDelete, deletedBy);
         await _userSessionRepository.RevokeAllByUserIdAsync(userToDelete, deletedBy);
         await _userRepository.SoftDeleteAsync(userToDelete, deletedBy);
 
         await _unitOfWork.CommitAsync();
 
-        _logger.LogInformation("User {UserId} deleted by {CurrentUserId}.", userId, currentUserId);
+        // Files only after the data is gone (best effort: a leftover file is logged, not fatal).
+        foreach (string fileUrl in receiptFiles)
+        {
+            try
+            {
+                await _storageService.DeleteFileAsync(fileUrl);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Account deletion: failed to delete file {FileUrl} from storage.", fileUrl);
+            }
+        }
+
+        _logger.LogInformation("User {UserId} deleted by {CurrentUserId} ({Files} receipt file(s) removed).", userId, currentUserId, receiptFiles.Count);
 
         return new ApiResult<EmptyDto>(InternalResultCode.NO_ERROR, HttpStatusCode.OK, null);
     }

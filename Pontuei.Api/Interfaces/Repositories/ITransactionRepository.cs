@@ -73,4 +73,11 @@ public interface ITransactionRepository
     /// </summary>
     Task DeleteAsync(Transaction transaction, string deletedBy);
 
+    /// <summary>
+    /// Account deletion: marks every transaction of the user and its media (soft-deleted ones
+    /// included) for permanent removal at the next commit. Returns the stored file URLs of the
+    /// media, to be removed from storage once the commit succeeds.
+    /// </summary>
+    Task<List<string>> RemoveAllByUserIdAsync(Guid userId);
+
 }

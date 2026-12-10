@@ -260,4 +260,25 @@ public class TransactionRepository : BaseRepository, ITransactionRepository
 
         return BrazilTime.Today > deadline ? TransactionStatus.Late : TransactionStatus.Pending;
     }
+
+    /// <summary>
+    /// Account deletion: marks every transaction of the user and its media (soft-deleted ones
+    /// included — they still hold purchase data and receipts) for permanent removal at the next
+    /// commit. Returns the stored file URLs of the media, so they can be removed from storage.
+    /// </summary>
+    public async Task<List<string>> RemoveAllByUserIdAsync(Guid userId)
+    {
+        List<Transaction> transactions = await _dbContext.Transactions
+            .Include(t => t.TransactionMedias)
+            .Where(t => t.UserId == userId)
+            .ToListAsync();
+
+        List<TransactionMedia> medias = transactions.SelectMany(t => t.TransactionMedias).ToList();
+        List<string> fileUrls = medias.Select(m => m.TransactionMediaFileUrl).Where(url => !string.IsNullOrWhiteSpace(url)).ToList();
+
+        _dbContext.TransactionMedias.RemoveRange(medias);
+        _dbContext.Transactions.RemoveRange(transactions);
+
+        return fileUrls;
+    }
 }

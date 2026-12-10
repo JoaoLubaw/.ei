@@ -113,4 +113,18 @@ public class NotificationRepository : BaseRepository, INotificationRepository
                     .SetProperty(n => n.UpdateTime, DateTime.UtcNow)
                     .SetProperty(n => n.UpdateUser, readBy));
     }
+
+    /// <summary>
+    /// Account deletion: marks every notification of the user (soft-deleted ones included —
+    /// their messages mention stores and points) for permanent removal at the next commit.
+    /// </summary>
+    public async Task<int> RemoveAllByUserIdAsync(Guid userId)
+    {
+        List<Notification> notifications = await _dbContext.Notifications
+            .Where(n => n.UserId == userId)
+            .ToListAsync();
+
+        _dbContext.Notifications.RemoveRange(notifications);
+        return notifications.Count;
+    }
 }

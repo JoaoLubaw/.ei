@@ -46,4 +46,10 @@ public interface INotificationRepository
     /// Returns the number of rows updated.
     /// </summary>
     Task<int> MarkAllAsReadAsync(Guid userId, string readBy);
+
+    /// <summary>
+    /// Account deletion: marks every notification of the user (soft-deleted ones included) for
+    /// permanent removal at the next commit. Returns how many.
+    /// </summary>
+    Task<int> RemoveAllByUserIdAsync(Guid userId);
 }
