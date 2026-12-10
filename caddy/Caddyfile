@@ -1,16 +1,17 @@
-api.pontoei.app {
+# Pontuei services under joaolubawaski.com.br (DNS on Cloudflare, records "DNS only"/grey cloud:
+# Caddy issues the HTTPS certificates itself — Cloudflare's free certificate doesn't cover
+# second-level names like api.pontuei.*).
+# The domain itself and www stay on Vercel (portfolio); the project site, privacy policy, terms
+# and account deletion page live there, at /projetos/pontuei.
+
+api.pontuei.joaolubawaski.com.br {
     reverse_proxy pontuei-api:5000
 }
 
-storage.pontoei.app {
+storage.pontuei.joaolubawaski.com.br {
     reverse_proxy pontuei-storage:8333
 }
 
-seq.pontoei.app {
+seq.pontuei.joaolubawaski.com.br {
     reverse_proxy pontuei-seq:80
-}
-
-# Future landing-page
-pontoei.app, www.pontoei.app {
-    respond "Em breve - Pontoei!" 200
 }

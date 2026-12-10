@@ -19,11 +19,11 @@ services:
     ports: !reset []
 
   pontuei-storage:
-    # S3 API is served by Caddy (storage.pontoei.app) for the app's pre-signed media URLs.
+    # S3 API is served by Caddy (storage.pontuei.joaolubawaski.com.br) for the app's pre-signed media URLs.
     ports: !reset []
 
   pontuei-seq:
-    # Served by Caddy (seq.pontoei.app).
+    # Served by Caddy (seq.pontuei.joaolubawaski.com.br).
     ports: !reset []
 
   # ============================================================

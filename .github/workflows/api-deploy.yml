@@ -1,4 +1,9 @@
-name: API · Build & Deploy
+name: API · Build image
+
+# On every push to main/develop that touches the API: builds and pushes the API image to GHCR
+# (tags: branch name and sha-xxxxxxx), as a build check and for manual tests.
+# Production deploys only happen through release.yml (version tag), which also applies the
+# database migrations and updates the server files — and is the only one that tags `latest`.
 
 on:
     push:
@@ -24,17 +29,9 @@ jobs:
             contents: read
             packages: write
 
-        outputs:
-            image_tag: ${{ steps.meta.outputs.tags }}
-            short_sha: ${{ steps.vars.outputs.short_sha }}
-
         steps:
             - name: Checkout
               uses: actions/checkout@v4
-
-            - name: Set short SHA
-              id: vars
-              run: echo "short_sha=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
 
             - name: Set up QEMU
               uses: docker/setup-qemu-action@v3
@@ -57,7 +54,6 @@ jobs:
                   tags: |
                       type=ref,event=branch
                       type=sha,prefix=sha-
-                      type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
 
             - name: Build & Push
               uses: docker/build-push-action@v5
@@ -72,62 +68,3 @@ jobs:
                       DOTNET_CONFIGURATION=Release
                   cache-from: type=gha
                   cache-to: type=gha,mode=max
-
-    # ─────────────────────────────────────────────────
-    # JOB 2 — Deploy to server via SSH (production only)
-    # ─────────────────────────────────────────────────
-    deploy:
-        name: Deploy to Server
-        if: github.ref == 'refs/heads/main'
-        runs-on: ubuntu-latest
-        needs: build-and-push
-        environment:
-            name: production
-
-        steps:
-            - name: Checkout (for docker-compose.yml)
-              uses: actions/checkout@v4
-
-            - name: Set environment name
-              id: env_name
-              run: |
-                  echo "name=production" >> $GITHUB_OUTPUT
-                  echo "env_file=.env.production" >> $GITHUB_OUTPUT
-
-            - name: Deploy via SSH
-              uses: appleboy/ssh-action@v1.0.3
-              with:
-                  host: ${{ secrets.SSH_HOST }}
-                  username: ${{ secrets.SSH_USER }}
-                  key: ${{ secrets.SSH_PRIVATE_KEY }}
-                  port: ${{ secrets.SSH_PORT || 22 }}
-                  script: |
-                      set -e
-
-                      DEPLOY_DIR="${{ secrets.DEPLOY_DIR || '/opt/pontuei' }}"
-                      ENV_FILE="${{ steps.env_name.outputs.env_file }}"
-                      ENV="${{ steps.env_name.outputs.name }}"
-                      REGISTRY="ghcr.io"
-                      IMAGE="${{ env.IMAGE_NAME }}"
-                      SHA="${{ needs.build-and-push.outputs.short_sha }}"
-
-                      echo ">>> Deploying [$ENV] using [$ENV_FILE] — sha-$SHA"
-
-                      cd "$DEPLOY_DIR"
-
-                      # Log in to GHCR on the server
-                      echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-
-                      # Pull the new image
-                      docker pull $REGISTRY/$IMAGE:sha-$SHA
-
-                      FULL_IMAGE="$REGISTRY/$IMAGE:sha-$SHA"
-
-                      API_IMAGE="$FULL_IMAGE" docker compose -f docker-compose.yml -f docker-compose.prod.yml \
-                        --env-file "$ENV_FILE" \
-                        up -d --no-deps --pull never pontuei-api
-
-                      # Clean up dangling images
-                      docker image prune -f
-
-                      echo ">>> Deploy [$ENV] complete — sha-$SHA"

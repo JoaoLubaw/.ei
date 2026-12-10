@@ -23,9 +23,10 @@
     <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>
   </PropertyGroup>
 
-  <!-- Release builds produce an installable APK (Firebase App Distribution), not an AAB. -->
+  <!-- Release builds produce both: the AAB for the Play Store and an installable APK
+       (Firebase App Distribution / GitHub release). -->
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
-    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <AndroidPackageFormats>aab;apk</AndroidPackageFormats>
   </PropertyGroup>
 
   <ItemGroup>

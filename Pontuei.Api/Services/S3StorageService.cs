@@ -35,7 +35,7 @@ public class S3StorageService : IStorageService
         _bucketMedia = configuration["Storage:BucketMedia"] ?? throw new ArgumentNullException("Storage:BucketMedia is not configured.");
 
         // Pre-signed URLs embed the host in the signature, so they must be generated with the
-        // endpoint the *phone* will call (e.g. https://storage.pontoei.app), not the internal one.
+        // endpoint the *phone* will call (e.g. https://storage.pontuei.joaolubawaski.com.br), not the internal one.
         string? publicUrl = configuration["Storage:PublicEndpoint"];
 
         _s3Client = new AmazonS3Client(new BasicAWSCredentials(accessKey, secretKey), BuildConfig(serviceUrl));

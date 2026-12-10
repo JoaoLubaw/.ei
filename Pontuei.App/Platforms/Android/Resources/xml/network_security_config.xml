@@ -3,7 +3,7 @@
     HTTPS everywhere. Plain HTTP is only allowed for local development hosts:
       - 10.0.2.2  → the host machine, seen from the Android emulator
       - localhost → a physical phone using `adb reverse tcp:5000 tcp:5000` and `adb reverse tcp:8333 tcp:8333`
-    Production (api./storage.pontoei.app) is served over HTTPS by Caddy.
+    Production (api./storage.pontuei.joaolubawaski.com.br) is served over HTTPS by Caddy.
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false">
