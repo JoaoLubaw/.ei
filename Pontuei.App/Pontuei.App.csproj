@@ -30,8 +30,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundScale="0.65" Color="#202124" />
-    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#202124" BaseSize="80,80" />
+    <!-- Icon: beige background (appicon.svg) + the .ei logo (appiconfg.png, rendered from the
+         Canva SVG: its masks/filters don't survive MAUI's SVG converter, so PNGs are used). -->
+    <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.png" ForegroundScale="0.65" Color="#EDE8E8" />
+    <!-- Splash: same beige as the first screen; the logo has margins to fit the circle Android 12+ masks it with. -->
+    <MauiSplashScreen Include="Resources\Splash\splash.png" Color="#EDE8E8" BaseSize="288,288" />
     <MauiImage Include="Resources\Images\*" />
     <MauiFont Include="Resources\Fonts\*" />
     <MauiFont Include="Resources\Fonts\**\*.ttf" />
