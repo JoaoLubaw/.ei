@@ -332,6 +332,19 @@ try
         });
     }
 
+    // .ei brand assets (e.g. the logo loaded by the e-mails), same caching as the program logos.
+    string? brandDirectory = BrandAssets.FindDirectory(app.Environment.ContentRootPath);
+    if (brandDirectory != null)
+    {
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            FileProvider = new PhysicalFileProvider(brandDirectory),
+            RequestPath = BrandAssets.RequestPath,
+            OnPrepareResponse = context =>
+                context.Context.Response.Headers.CacheControl = "public,max-age=604800"
+        });
+    }
+
     app.UseCors("AllowAll");
 
     app.UseAuthentication();

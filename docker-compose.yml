@@ -50,6 +50,8 @@ services:
       EmailSettings__Username: ${EMAIL_USERNAME}
       EmailSettings__Password: ${EMAIL_PASSWORD}
       EmailSettings__From: ${EMAIL_FROM}
+      EmailSettings__ReplyTo: ${EMAIL_REPLY_TO:-}
+      EmailSettings__LogoUrl: ${EMAIL_LOGO_URL:-}
       FIREBASE_CREDENTIALS_BASE64: ${FIREBASE_CREDENTIALS_BASE64}
       AdminSeed__Email: ${ADMIN_EMAIL}
       AdminSeed__Password: ${ADMIN_PASSWORD}

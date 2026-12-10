@@ -1,13 +1,32 @@
 using System.Net;
 using System.Net.Mail;
+using System.Net.Mime;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 using Pontuei.Api.Interfaces.Services;
 using Pontuei.Api.Models.Settings;
 
 namespace Pontuei.Api.Services;
 
-public class EmailService : IEmailService
+/// <summary>
+/// Transactional e-mails of the .ei app. Every message uses the same layout as the app:
+/// beige background, the .ei logo, a white card and the app's green / late-red accents.
+/// E-mail clients only reliably support inline styles and tables, so that's all the template uses.
+/// </summary>
+public partial class EmailService : IEmailService
 {
+    // App palette (Pontuei.App): background, text, green and the late-card red.
+    private const string Beige = "#EDE8E8";
+    private const string Ink = "#1A1A1A";
+    private const string Body = "#3F3838";
+    private const string Muted = "#7A7272";
+    private const string Green = "#3A6B4A";
+    private const string GreenLight = "#4E8A61";
+    private const string Slate = "#343A46";
+    private const string LateRed = "#C8102E";
+    // No single quotes here: it goes inside style='...' attributes.
+    private const string FontStack = "Poppins, \"Segoe UI\", Helvetica, Arial, sans-serif";
+
     private readonly EmailSettings _settings;
     private readonly ILogger<EmailService> _logger;
 
@@ -19,115 +38,149 @@ public class EmailService : IEmailService
 
     public async Task SendVerificationEmailAsync(string toEmail, string userName, string verificationCode)
     {
-        string subject = "Só mais um ponto! Confirme seu e-mail no .Ei";
+        string subject = "Só mais um ponto! Confirme seu e-mail no .ei";
         userName = WebUtility.HtmlEncode(userName);
 
         string content = $@"
-            <h2 style='color: #1a1a1a; margin-top: 0;'>Olá, {userName}!</h2>
-            <p style='color: #4a4a4a; font-size: 16px; line-height: 1.5;'>
-                Estamos quase pontos*! Falta só confirmar seu e-mail, ele é muito importante pra gente (assim como você)!
-            </p>
-            <p style='color: #4a4a4a; font-size: 16px; line-height: 1.5;'>
-                Use o código de 6 dígitos abaixo no aplicativo para concluir a criação da sua conta:
-            </p>
-            <div style='text-align: center; margin: 30px 0;'>
-                <span style='background-color: #f0f0f0; border: 1px solid #dcdcdc; color: #1a1a1a; font-size: 28px; font-weight: bold; letter-spacing: 5px; padding: 15px 30px; border-radius: 12px; display: inline-block;'>
-                    {verificationCode}
-                </span>
-            </div>
-            <p style='color: #7a7a7a; font-size: 14px;'>Se você não se cadastrou no .Ei, pode apenas ignorar este e-mail. (Mas se quiser... Queremos também viu?)</p>";
+            {Title($"Olá, {userName}!")}
+            {Paragraph("Estamos quase lá! Falta só confirmar seu e-mail, ele é muito importante pra gente (assim como você).")}
+            {Paragraph("Use o código abaixo no aplicativo para concluir a criação da sua conta:")}
+            {CodeBox(verificationCode)}
+            {Note("Se você não se cadastrou no .ei, pode ignorar este e-mail. (Mas, se quiser, a gente também quer você por aqui.)")}";
 
-        await SendEmailAsync(toEmail, subject, content);
+        await SendEmailAsync(toEmail, subject, $"Seu código de confirmação: {verificationCode}", content);
     }
 
     public async Task SendResetPasswordToken(string toEmail, string userName, string code)
     {
-        string subject = "Recuperação de Senha - .Ei";
+        string subject = "Seu código para redefinir a senha · .ei";
         userName = WebUtility.HtmlEncode(userName);
 
         string content = $@"
-            <h2 style='color: #1a1a1a; margin-top: 0;'>Esqueceu a senha, {userName}?</h2>
-            <p style='color: #4a4a4a; font-size: 16px; line-height: 1.5;'>
-                Relaxa, a gente super te entende! Vamos dar um jeito nisso agora mesmo.
-            </p>
-            <p style='color: #4a4a4a; font-size: 16px; line-height: 1.5;'>
-                Para redefinir sua senha, digite o código de verificação abaixo no aplicativo:
-            </p>
-            <div style='text-align: center; margin: 30px 0;'>
-                <span style='background-color: #e8f5e9; border: 1px solid #4caf50; color: #2e7d32; font-size: 28px; font-weight: bold; letter-spacing: 5px; padding: 15px 30px; border-radius: 12px; display: inline-block;'>
-                    {code}
-                </span>
-            </div>
-            <p style='color: #7a7a7a; font-size: 14px;'>Este código é válido por 15 minutos. Se você não solicitou a troca, ignore este e-mail por segurança.</p>";
+            {Title($"Esqueceu a senha, {userName}?")}
+            {Paragraph("Relaxa, a gente super te entende! Vamos resolver isso agora mesmo.")}
+            {Paragraph("Para redefinir sua senha, digite este código no aplicativo:")}
+            {CodeBox(code)}
+            {Note("O código vale por 15 minutos. Se não foi você quem pediu, ignore este e-mail: sua senha continua a mesma.")}";
 
-        await SendEmailAsync(toEmail, subject, content);
+        await SendEmailAsync(toEmail, subject, $"Seu código para redefinir a senha: {code}", content);
     }
 
     public async Task SendEmailChangeNotificationAsync(string toEmail, string completeName, string newEmail)
     {
-        string subject = "Alerta de Segurança: pedido de alteração de e-mail";
+        string subject = "Alerta de segurança: pedido de troca de e-mail · .ei";
         completeName = WebUtility.HtmlEncode(completeName);
         newEmail = WebUtility.HtmlEncode(newEmail);
 
         string content = $@"
-            <h2 style='color: #1a1a1a; margin-top: 0;'>Olá, {completeName}.</h2>
-            <p style='color: #4a4a4a; font-size: 16px; line-height: 1.5;'>
-                Recebemos um pedido para alterar o e-mail de acesso da sua conta no <strong>.Ei</strong> para:
-            </p>
-            <p style='text-align: center; font-size: 18px; font-weight: bold; color: #1a1a1a; margin: 20px 0;'>
-                {newEmail}
-            </p>
-            <p style='color: #4a4a4a; font-size: 16px; line-height: 1.5;'>
-                A alteração só será concluída depois que o código enviado para o novo endereço for confirmado no app.
-            </p>
-            <div style='background-color: #fff3cd; border-left: 4px solid #ffecb5; padding: 15px; margin-top: 25px; border-radius: 4px;'>
-                <p style='color: #856404; font-size: 14px; margin: 0;'><strong>Aviso:</strong> Se você não reconhece esse pedido, mude sua senha imediatamente.</p>
-            </div>";
+            {Title($"Olá, {completeName}.")}
+            {Paragraph("Recebemos um pedido para trocar o e-mail de acesso da sua conta no .ei para:")}
+            <p style='margin: 20px 0; text-align: center; font-family: {FontStack}; font-size: 17px; font-weight: 600; color: {Ink};'>{newEmail}</p>
+            {Paragraph("A troca só acontece depois que o código enviado para o novo endereço for confirmado no app.")}
+            {Callout("<strong>Não foi você?</strong> Troque sua senha agora mesmo no aplicativo.", "#FFF6E0", "#D99A00", "#6B4E00")}";
 
-        await SendEmailAsync(toEmail, subject, content);
+        await SendEmailAsync(toEmail, subject, $"Pedido para trocar o e-mail da sua conta para {newEmail}", content);
     }
 
     public async Task SendEmailChangeCodeAsync(string toEmail, string completeName, string code)
     {
-        string subject = "Código para alteração de e-mail";
+        string subject = "Código para confirmar seu novo e-mail · .ei";
         completeName = WebUtility.HtmlEncode(completeName);
 
         string content = $@"
-            <h2 style='color: #1a1a1a; margin-top: 0;'>Olá, {completeName}.</h2>
-            <p style='color: #4a4a4a; font-size: 16px; line-height: 1.5;'>
-                Recebemos um pedido para alterar o e-mail associado à sua conta no .Ei.
-            </p>
-            <p style='color: #4a4a4a; font-size: 16px; line-height: 1.5;'>
-                Para confirmar e validar este novo e-mail, insira o código abaixo no aplicativo:
-            </p>
-            <div style='text-align: center; margin: 30px 0;'>
-                <span style='background-color: #f0f0f0; border: 1px solid #dcdcdc; color: #1a1a1a; font-size: 28px; font-weight: bold; letter-spacing: 5px; padding: 15px 30px; border-radius: 12px; display: inline-block;'>
-                    {code}
-                </span>
-            </div>
-            <p style='color: #7a7a7a; font-size: 14px;'>Este código é válido por 15 minutos. Se você não solicitou essa mudança em uma conta .Ei, ignore esta mensagem.</p>";
+            {Title($"Olá, {completeName}.")}
+            {Paragraph("Recebemos um pedido para usar este e-mail na sua conta do .ei.")}
+            {Paragraph("Para confirmar, digite este código no aplicativo:")}
+            {CodeBox(code)}
+            {Note("O código vale por 15 minutos. Se você não pediu essa troca, ignore esta mensagem.")}";
 
-        await SendEmailAsync(toEmail, subject, content);
+        await SendEmailAsync(toEmail, subject, $"Seu código para confirmar o novo e-mail: {code}", content);
     }
 
+    public async Task SendOverdueTransactionEmailAsync(
+        string toEmail, string userName, string store,
+        string programName, DateOnly deadline, int estimatedPoints)
+    {
+        string subject = "Eii, um prazo de pontos venceu · .ei";
+        userName = WebUtility.HtmlEncode(userName);
+        store = WebUtility.HtmlEncode(store);
+        programName = WebUtility.HtmlEncode(programName);
+
+        string details = $@"
+            {DetailRow("Loja", store)}
+            {DetailRow("Programa", programName)}
+            {DetailRow("Prazo", deadline.ToString("dd/MM/yyyy"))}
+            {DetailRow("Pontos esperados", $"{estimatedPoints:N0} pts")}";
+
+        string content = $@"
+            {Title($"Atenção, {userName}!")}
+            {Paragraph("O prazo para os pontos desta compra caírem já passou, e ela ainda não foi marcada como recebida:")}
+            {Callout($"<table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0'>{details}</table>", "#FCEDEF", LateRed, Ink)}
+            {Paragraph($"Abra o app e confira se os pontos já entraram. Se não, pode ser a hora de falar com a {programName}.")}
+            {Note("Você recebeu este e-mail porque as notificações por e-mail estão ativas no .ei.")}";
+
+        await SendEmailAsync(toEmail, subject, $"O prazo dos pontos da sua compra em {store} venceu em {deadline:dd/MM/yyyy}", content);
+    }
+
+    // ── Building blocks (inline styles only: e-mail clients drop <style> and most CSS) ──
+
+    private static string Title(string text) =>
+        $"<h1 style='margin: 0 0 16px 0; font-family: {FontStack}; font-size: 22px; line-height: 1.3; font-weight: 600; color: {Ink};'>{text}</h1>";
+
+    private static string Paragraph(string text) =>
+        $"<p style='margin: 0 0 14px 0; font-family: {FontStack}; font-size: 15px; line-height: 1.6; color: {Body};'>{text}</p>";
+
+    private static string Note(string text) =>
+        $"<p style='margin: 24px 0 0 0; font-family: {FontStack}; font-size: 13px; line-height: 1.6; color: {Muted};'>{text}</p>";
+
+    private static string CodeBox(string code) => $@"
+        <table role='presentation' cellpadding='0' cellspacing='0' border='0' align='center' style='margin: 26px auto;'>
+            <tr>
+                <td style='background-color: #E8F1EB; border: 1px solid #CFE3D6; border-radius: 14px; padding: 16px 30px;
+                           font-family: {FontStack}; font-size: 30px; font-weight: 700; letter-spacing: 8px; color: {Green}; text-align: center;'>
+                    {WebUtility.HtmlEncode(code)}
+                </td>
+            </tr>
+        </table>";
+
+    private static string Callout(string innerHtml, string background, string accent, string textColor) => $@"
+        <table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' style='margin: 20px 0;'>
+            <tr>
+                <td style='background-color: {background}; border-left: 5px solid {accent}; border-radius: 10px; padding: 16px 18px;
+                           font-family: {FontStack}; font-size: 14px; line-height: 1.6; color: {textColor};'>
+                    {innerHtml}
+                </td>
+            </tr>
+        </table>";
+
+    private static string DetailRow(string label, string value) => $@"
+        <tr>
+            <td style='padding: 4px 0; font-family: {FontStack}; font-size: 14px; color: {Muted};'>{label}</td>
+            <td style='padding: 4px 0; font-family: {FontStack}; font-size: 14px; font-weight: 600; color: {Ink}; text-align: right;'>{value}</td>
+        </tr>";
+
     /// <summary>
-    /// Envia o e-mail, encapsulando o conteúdo fornecido dentro do HTML base do Pontuei.
+    /// Sends the e-mail: the content wrapped in the .ei layout (HTML) plus a plain-text version,
+    /// which text-only clients show and which helps spam filters.
     /// </summary>
-    private async Task SendEmailAsync(string toEmail, string subject, string innerHtmlContent)
+    private async Task SendEmailAsync(string toEmail, string subject, string preheader, string innerHtmlContent)
     {
         try
         {
-            string finalHtmlBody = BuildHtmlTemplate(subject, innerHtmlContent);
+            string html = BuildHtmlTemplate(subject, preheader, innerHtmlContent);
 
             using MailMessage mail = new MailMessage
             {
                 From = new MailAddress(_settings.From, _settings.FromName),
-                Subject = subject,
-                Body = finalHtmlBody,
-                IsBodyHtml = true
+                Subject = subject
             };
-
             mail.To.Add(toEmail);
+
+            if (!string.IsNullOrWhiteSpace(_settings.ReplyTo))
+                mail.ReplyToList.Add(new MailAddress(_settings.ReplyTo, _settings.FromName));
+
+            mail.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(ToPlainText(innerHtmlContent), null, MediaTypeNames.Text.Plain));
+            mail.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(html, null, MediaTypeNames.Text.Html));
 
             using SmtpClient smtp = new SmtpClient(_settings.Host, _settings.Port)
             {
@@ -146,84 +199,95 @@ public class EmailService : IEmailService
         }
     }
 
-    public async Task SendOverdueTransactionEmailAsync(
-        string toEmail, string userName, string store,
-        string programName, DateOnly deadline, int estimatedPoints)
+    /// <summary>The .ei layout: logo on the app's beige, a white card with a green top strip, footer.</summary>
+    private string BuildHtmlTemplate(string title, string preheader, string content)
     {
-        string subject = "Eii, um prazo de pontuação foi expirado - .Ei";
-        userName = WebUtility.HtmlEncode(userName);
-        store = WebUtility.HtmlEncode(store);
-        programName = WebUtility.HtmlEncode(programName);
+        string logo = string.IsNullOrWhiteSpace(_settings.LogoUrl)
+            ? $"<span style='font-family: {FontStack}; font-size: 40px; font-weight: 800; letter-spacing: -1px; color: {Ink};'>.ei</span>"
+            : $"<img src='{WebUtility.HtmlEncode(_settings.LogoUrl)}' width='120' alt='.ei' style='display: block; margin: 0 auto; width: 120px; height: auto; border: 0;'>";
 
-        string content = $@"
-        <h2 style='color: #1a1a1a; margin-top: 0;'>Atenção, {userName}!</h2>
-        <p style='color: #4a4a4a; font-size: 16px; line-height: 1.5;'>
-            O prazo para creditação dos seus pontos expirou e você ainda não identificou o crédito na sua conta.
-        </p>
-        <div style='background-color: #fff8e1; border-left: 4px solid #ffc107; padding: 15px; margin: 20px 0; border-radius: 4px;'>
-            <p style='margin: 0 0 8px 0; color: #5d4037; font-size: 15px;'><strong>🏪 Loja:</strong> {store}</p>
-            <p style='margin: 0 0 8px 0; color: #5d4037; font-size: 15px;'><strong>🎯 Programa:</strong> {programName}</p>
-            <p style='margin: 0 0 8px 0; color: #5d4037; font-size: 15px;'><strong>📅 Prazo era:</strong> {deadline:dd/MM/yyyy}</p>
-            <p style='margin: 0; color: #5d4037; font-size: 15px;'><strong>✈️ Pontos esperados:</strong> {estimatedPoints:N0} pts</p>
-        </div>
-        <p style='color: #4a4a4a; font-size: 16px; line-height: 1.5;'>
-            Acesse o aplicativo e verifique se os pontos foram creditados. 
-            Se não, pode ser um bom momento para entrar em contato com o(a) {programName}.
-        </p>
-        <p style='color: #7a7a7a; font-size: 14px;'>Você recebeu este e-mail porque tem notificações ativas no .Ei.</p>";
+        string replyLine = string.IsNullOrWhiteSpace(_settings.ReplyTo)
+            ? "Este é um e-mail automático, não é preciso respondê-lo."
+            : "Ficou com alguma dúvida? É só responder este e-mail.";
 
-        await SendEmailAsync(toEmail, subject, content);
+        string siteLink = string.IsNullOrWhiteSpace(_settings.SiteUrl)
+            ? string.Empty
+            : $" · <a href='{WebUtility.HtmlEncode(_settings.SiteUrl)}' style='color: {Green}; text-decoration: underline;'>Conheça o .ei</a>";
+
+        return $@"<!DOCTYPE html>
+<html lang='pt-BR'>
+<head>
+    <meta charset='UTF-8'>
+    <meta name='viewport' content='width=device-width, initial-scale=1.0'>
+    <meta name='color-scheme' content='light'>
+    <title>{WebUtility.HtmlEncode(title)}</title>
+    <link href='https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&amp;display=swap' rel='stylesheet'>
+</head>
+<body style='margin: 0; padding: 0; background-color: {Beige};'>
+    <!-- Preview text shown next to the subject in the inbox -->
+    <div style='display: none; max-height: 0; overflow: hidden; opacity: 0; color: {Beige};'>{WebUtility.HtmlEncode(preheader)}</div>
+
+    <table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' style='background-color: {Beige};'>
+        <tr>
+            <td align='center' style='padding: 32px 12px 40px 12px;'>
+                <table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0' style='max-width: 560px;'>
+
+                    <tr>
+                        <td align='center' style='padding: 0 0 24px 0;'>{logo}</td>
+                    </tr>
+
+                    <tr>
+                        <td style='background-color: #FFFFFF; border-radius: 20px; overflow: hidden; box-shadow: 0 10px 24px rgba(0,0,0,0.08);'>
+                            <table role='presentation' width='100%' cellpadding='0' cellspacing='0' border='0'>
+                                <tr>
+                                    <td height='6' style='height: 6px; line-height: 6px; font-size: 0; background-color: {Green};
+                                                          background-image: linear-gradient(90deg, {Slate}, {GreenLight}, {Slate});'>&nbsp;</td>
+                                </tr>
+                                <tr>
+                                    <td style='padding: 34px 32px 32px 32px;'>
+                                        {content}
+                                    </td>
+                                </tr>
+                            </table>
+                        </td>
+                    </tr>
+
+                    <tr>
+                        <td align='center' style='padding: 26px 20px 0 20px; font-family: {FontStack}; font-size: 12px; line-height: 1.7; color: {Muted};'>
+                            Nunca foi tão fácil colocar os pontos nos I's.<br>
+                            {replyLine}<br>
+                            &copy; {DateTime.UtcNow.Year} .ei · Pontuei{siteLink}
+                        </td>
+                    </tr>
+
+                </table>
+            </td>
+        </tr>
+    </table>
+</body>
+</html>";
     }
 
-
-    /// <summary>
-    /// Estrutura base do e-mail simulando o design moderno do app Pontuei.
-    /// </summary>
-    private string BuildHtmlTemplate(string title, string content)
+    /// <summary>Plain-text version of the content: tags stripped, entities decoded, blank lines collapsed.</summary>
+    private static string ToPlainText(string html)
     {
-        return $@"
-        <!DOCTYPE html>
-        <html lang='pt-BR'>
-        <head>
-            <meta charset='UTF-8'>
-            <meta name='viewport' content='width=device-width, initial-scale=1.0'>
-            <title>{title}</title>
-        </head>
-        <body style='margin: 0; padding: 0; background-color: #f4f5f7; font-family: ""Helvetica Neue"", Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased;'>
-            <table width='100%' cellpadding='0' cellspacing='0' border='0' style='background-color: #f4f5f7; padding: 40px 10px;'>
-                <tr>
-                    <td align='center'>
-                        <table width='100%' max-width='600' cellpadding='0' cellspacing='0' border='0' style='max-width: 600px; background-color: #ffffff; border-radius: 20px; overflow: hidden; box-shadow: 0 4px 15px rgba(0,0,0,0.05);'>
-                            
-                            <tr>
-                                <td style='background-color: #1e8e3e; padding: 30px; text-align: center;'>
-                                    <h1 style='color: #ffffff; margin: 0; font-size: 32px; font-weight: 800; letter-spacing: -1px;'>.ei</h1>
-                                </td>
-                            </tr>
-                            
-                            <tr>
-                                <td style='padding: 40px 30px;'>
-                                    {content}
-                                </td>
-                            </tr>
-                            
-                            <tr>
-                                <td style='background-color: #fafafa; padding: 25px 30px; text-align: center; border-top: 1px solid #eeeeee;'>
-                                    <p style='margin: 0; color: #999999; font-size: 13px;'>
-                                        Nunca foi tão fácil colocar os pontos nos I's.
-                                    </p>
-                                    <p style='margin: 10px 0 0 0; color: #bbbbbb; font-size: 12px;'>
-                                        &copy; {DateTime.Now.Year} .Ei. Todos os direitos reservados.<br>
-                                        Por favor, não responda a este e-mail.
-                                    </p>
-                                </td>
-                            </tr>
-                            
-                        </table>
-                    </td>
-                </tr>
-            </table>
-        </body>
-        </html>";
+        string text = BlockEndRegex().Replace(html, "\n");
+        text = TagRegex().Replace(text, string.Empty);
+        text = WebUtility.HtmlDecode(text);
+        text = SpacesRegex().Replace(text, " ");
+        text = BlankLinesRegex().Replace(text, "\n\n");
+        return text.Trim() + "\n\n—\n.ei · Pontuei";
     }
+
+    [GeneratedRegex(@"</(p|h1|tr|table|div)>|<br\s*/?>", RegexOptions.IgnoreCase)]
+    private static partial Regex BlockEndRegex();
+
+    [GeneratedRegex("<[^>]+>")]
+    private static partial Regex TagRegex();
+
+    [GeneratedRegex(@"[ \t]+")]
+    private static partial Regex SpacesRegex();
+
+    [GeneratedRegex(@"\s*\n\s*(\n\s*)+")]
+    private static partial Regex BlankLinesRegex();
 }
