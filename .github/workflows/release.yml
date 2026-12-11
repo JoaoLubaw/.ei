@@ -183,6 +183,9 @@ jobs:
                   V="${{ needs.check-version.outputs.version }}"
                   mv dist/com.pontuei.app-Signed.aab "dist/pontuei-$V.aab"
                   mv dist/com.pontuei.app-Signed.apk "dist/pontuei-$V.apk"
+                  # Fixed-name copy for a permanent link to the newest APK (site download button):
+                  # https://github.com/JoaoLubaw/.ei/releases/latest/download/pontuei.apk
+                  cp "dist/pontuei-$V.apk" dist/pontuei.apk
                   ls -la dist
 
             - name: Create release
@@ -193,3 +196,4 @@ jobs:
                   files: |
                       dist/pontuei-${{ needs.check-version.outputs.version }}.aab
                       dist/pontuei-${{ needs.check-version.outputs.version }}.apk
+                      dist/pontuei.apk

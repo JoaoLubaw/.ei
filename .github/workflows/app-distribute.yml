@@ -96,7 +96,10 @@ jobs:
                     echo "notes=[${{ github.ref_name }}] $(git log -1 --pretty=%s) ($(git rev-parse --short HEAD))" >> "$GITHUB_OUTPUT"
                   fi
 
+            # Side channel for testers: a failure here must not block the release (GitHub release
+            # and Play upload depend on this job), so it only shows up as a warning.
             - name: Upload to Firebase App Distribution
+              continue-on-error: true
               uses: wzieba/Firebase-Distribution-Github-Action@v1
               with:
                   appId: ${{ secrets.FIREBASE_APP_ID }}
