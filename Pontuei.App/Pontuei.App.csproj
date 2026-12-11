@@ -16,8 +16,8 @@
     <ApplicationId>com.pontuei.app</ApplicationId>
     <!-- Version shown to users: bump on each release (semver). -->
     <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
-    <!-- Build number (Android versionCode, must always increase): CI passes the GitHub run number
-         (-p:ApplicationVersion=...); local builds stay at 1. -->
+    <!-- Build number (Android versionCode, must always increase): CI passes the UTC build time
+         as yyDDDHHMM (-p:ApplicationVersion=...); local builds stay at 1. -->
     <ApplicationVersion>1</ApplicationVersion>
 
     <SupportedOSPlatformVersion>24.0</SupportedOSPlatformVersion>

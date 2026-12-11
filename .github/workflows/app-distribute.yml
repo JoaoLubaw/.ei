@@ -53,11 +53,18 @@ jobs:
                   MAUI_STORAGE_BASE_URL: ${{ secrets.MAUI_STORAGE_BASE_URL }}
                   MAUI_GOOGLE_WEB_CLIENT_ID: ${{ secrets.MAUI_GOOGLE_WEB_CLIENT_ID }}
                   GOOGLE_SERVICES_BASE64: ${{ secrets.GOOGLE_SERVICES_BASE64 }}
-                  APP_BUILD_NUMBER: ${{ github.run_number }}
                   ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
                   ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
                   ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
               run: |
+                  # Android versionCode: must only grow across every build that may reach Google Play.
+                  # github.run_number doesn't work for that (each workflow has its own counter, and a
+                  # release run starts again at 1), so it comes from the UTC build time: yyDDDHHMM
+                  # (year, day of year, hour, minute), e.g. 263450130. Stays below Play's 2,100,000,000
+                  # limit until 2099.
+                  APP_BUILD_NUMBER="$(date -u +%y%j%H%M)"
+                  export APP_BUILD_NUMBER
+                  echo "versionCode: $APP_BUILD_NUMBER"
                   docker build \
                     --file ./Pontuei.App/Build/Android/Dockerfile \
                     --build-arg MAUI_API_BASE_URL \

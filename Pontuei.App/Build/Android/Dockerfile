@@ -44,7 +44,7 @@ ARG MAUI_API_BASE_URL
 ARG MAUI_STORAGE_BASE_URL
 ARG MAUI_GOOGLE_WEB_CLIENT_ID
 ARG GOOGLE_SERVICES_BASE64
-# Build number (Android versionCode): the CI run number; 1 for local builds
+# Build number (Android versionCode): the UTC build time (yyDDDHHMM) in CI; 1 for local builds
 ARG APP_BUILD_NUMBER=1
 # Alias of the upload key inside the keystore (not a secret)
 ARG ANDROID_KEY_ALIAS=upload
