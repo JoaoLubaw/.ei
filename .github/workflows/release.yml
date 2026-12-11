@@ -4,7 +4,7 @@ name: Release
 #   1. checks the tag matches ApplicationDisplayVersion in Pontuei.App.csproj;
 #   2. builds the API image (tags: v1.0.0, sha-xxxxxxx, latest);
 #   3. deploys to the server: copies compose files, Caddyfile, database/ and assets/, applies the
-#      pending database migrations, updates the API and recreates Caddy;
+#      pending database migrations, brings the whole stack up to date and recreates Caddy;
 #   4. builds the signed Android app (AAB + APK) and sends the APK to Firebase testers;
 #   5. creates the GitHub release with the AAB and the APK attached.
 
@@ -145,12 +145,20 @@ jobs:
                       echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
                       docker pull "$API_IMAGE"
 
+                      # 0. Database image: database/Dockerfile bakes the baseline scripts in, so it must
+                      #    be rebuilt from the files just copied (compose never rebuilds an existing image
+                      #    on its own; a stale one would initialize a fresh volume with an old schema).
+                      $COMPOSE build pontuei-db
+
                       # 1. Database: walk db_version through the pending migrations (one transaction
                       #    per file). If one fails the deploy stops here and the API is not touched.
                       $COMPOSE run --rm -e AUTO_MIGRATE=true pontuei-db-migrate
 
-                      # 2. API
-                      $COMPOSE up -d --no-deps --pull never pontuei-api
+                      # 2. Whole stack: creates services that don't exist yet (first deploy or new
+                      #    services), recreates the ones whose image/config changed (the API, with the
+                      #    image pulled above) and removes containers of services no longer in the compose
+                      #    files. The migrator runs again here as a no-op: the database is already current.
+                      $COMPOSE up -d --remove-orphans
 
                       # 3. Caddy: recreated so it picks up the new Caddyfile (a single-file bind mount
                       #    keeps pointing at the old file after it is replaced).
