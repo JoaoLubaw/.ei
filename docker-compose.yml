@@ -1,24 +1,79 @@
 services:
-  pontuei-core:
-    build: ./pontuei-core
+  # ============================================================
+  # MAUI APP BUILDER - Android APK Generator
+  # ============================================================
+  # Only runs on demand: docker compose --profile build-only run --rm pontuei-app-builder
+  pontuei-app-builder:
+    image: pontuei-app-builder:local
+    profiles:
+      - build-only
+    build:
+      context: .
+      dockerfile: ./Pontuei.App/Build/Android/Dockerfile
+      target: runner
+      args:
+        - MAUI_API_BASE_URL=${MAUI_API_BASE_URL}
+        - MAUI_STORAGE_BASE_URL=${MAUI_STORAGE_BASE_URL}
+        - MAUI_GOOGLE_WEB_CLIENT_ID=${MAUI_GOOGLE_WEB_CLIENT_ID}
+        - GOOGLE_SERVICES_BASE64=${GOOGLE_SERVICES_BASE64}
+        - APP_BUILD_NUMBER=${APP_BUILD_NUMBER:-1}
+    container_name: pontuei-app-builder
+    command: sh -c "cp -R /artifacts/* /out/"
+    volumes:
+      - ./dist/app:/out
+
+  # ============================================================
+  # API - .NET Core
+  # ============================================================
+  pontuei-api:
+    build:
+      context: .
+      dockerfile: ./Pontuei.Api/Dockerfile
     restart: always
-    container_name: pontuei-core
+    container_name: pontuei-api
     environment:
       DOTNET_CONFIGURATION: ${DOTNET_CONFIGURATION}
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT}
-      ConnectionStrings__VblsDbPostgres: ${DB_CONNECTIONSTRING}
+      ConnectionStrings__PontueiDb: ${DB_CONNECTIONSTRING}
+      ConnectionStrings__Redis: ${REDIS_CONNECTIONSTRING}
       JWT__Issuer: ${JWT_ISSUER}
       JWT__Audience: ${JWT_AUDIENCE}
       JWT__Secret: ${JWT_SECRET}
-      Serilog__WriteTo__2__Args__serverUrl: ${SEQ_URL}
+      Storage__Endpoint: ${STORAGE_ENDPOINT:-http://pontuei-storage:8333}
+      Storage__PublicEndpoint: ${STORAGE_PUBLIC_ENDPOINT:-}
+      Storage__AccessKey: ${STORAGE_ACCESS_KEY}
+      Storage__SecretKey: ${STORAGE_SECRET_KEY}
+      Storage__BucketMedia: ${STORAGE_BUCKET_MEDIA:-pontuei-media}
+      Serilog__WriteTo__1__Args__serverUrl: ${SEQ_URL}
+      EmailSettings__Host: ${EMAIL_HOST}
+      EmailSettings__Port: ${EMAIL_PORT}
+      EmailSettings__Username: ${EMAIL_USERNAME}
+      EmailSettings__Password: ${EMAIL_PASSWORD}
+      EmailSettings__From: ${EMAIL_FROM}
+      EmailSettings__ReplyTo: ${EMAIL_REPLY_TO:-}
+      EmailSettings__LogoUrl: ${EMAIL_LOGO_URL:-}
+      FIREBASE_CREDENTIALS_BASE64: ${FIREBASE_CREDENTIALS_BASE64}
+      AdminSeed__Email: ${ADMIN_EMAIL}
+      AdminSeed__Password: ${ADMIN_PASSWORD}
     ports:
       - "5000:5000"
     depends_on:
-      pontuei-db:
-        condition: service_started
+      pontuei-db-migrate:
+        condition: service_completed_successfully
+      pontuei-redis:
+        condition: service_healthy
+      pontuei-storage:
+        condition: service_healthy
     networks:
       - compose_net
+    volumes:
+      # Static brand assets (loyalty program logos served at /static/logos)
+      - ./assets:/App/assets:ro
 
+  # ============================================================
+  # DATABASE - PostgreSQL 17
+  # Baseline schema (database/scripts) runs only on an empty volume.
+  # ============================================================
   pontuei-db:
     build: ./database
     restart: always
@@ -27,13 +82,118 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
+      PONTUEI_PASSWORD: ${PONTUEI_PASSWORD}
     ports:
-      - "5433:5432"
+      - "5432:5432"
     networks:
       - compose_net
     volumes:
       - postgres_app_data:/var/lib/postgresql/data
+    healthcheck:
+      # -h localhost forces TCP: during first-time initialization Postgres only listens on the
+      # Unix socket, so a socket check would report "ready" before other containers can connect.
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -h localhost -U ${POSTGRES_USER} -d ${POSTGRES_DB}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
 
+  # ============================================================
+  # DATABASE MIGRATIONS - one-shot, on every `docker compose up`
+  # Walks public.db_version through database/migrations/migrate_<from>_to_<to>.sql
+  # (database/migrations/auto-migrator.sh). The API only starts after it exits successfully.
+  # Enabled with AUTO_MIGRATE=true in .env.
+  # ============================================================
+  pontuei-db-migrate:
+    image: postgres:17
+    container_name: pontuei-db-migrate
+    restart: "no"
+    # database/migrations is mounted at /migrations (the script and the .sql files)
+    entrypoint: ["sh", "/migrations/auto-migrator.sh"]
+    environment:
+      AUTO_MIGRATE: ${AUTO_MIGRATE:-false}
+      DB_HOST: pontuei-db
+      DB_PORT: 5432
+      DB_USER: pontuei
+      DB_PASSWORD: ${PONTUEI_PASSWORD}
+      DB_NAME: pontuei
+    volumes:
+      - ./database/migrations:/migrations:ro
+    depends_on:
+      pontuei-db:
+        condition: service_healthy
+    networks:
+      - compose_net
+
+  # ============================================================
+  # CACHE & PUB/SUB - Redis 7
+  # ============================================================
+  pontuei-redis:
+    image: redis:7-alpine
+    restart: always
+    container_name: pontuei-redis
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD}
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+      --appendonly yes
+    ports:
+      - "6379:6379"
+    networks:
+      - compose_net
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================================
+  # OBJECT STORAGE - SeaweedFS (S3-compatible, Apache-2.0)
+  # Private bucket for transaction media. Only core S3 is used (put/delete/presigned GET),
+  # so any S3-compatible server can replace it.
+  # The S3 credentials file is generated at start from STORAGE_ACCESS_KEY/SECRET_KEY.
+  # ============================================================
+  pontuei-storage:
+    image: chrislusf/seaweedfs:latest
+    restart: always
+    container_name: pontuei-storage
+    environment:
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        mkdir -p /etc/seaweedfs
+        printf '{"identities":[{"name":"pontuei","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","List","Tagging","Write"]}]}'           "$$STORAGE_ACCESS_KEY" "$$STORAGE_SECRET_KEY" > /etc/seaweedfs/s3.json
+        exec weed server -dir=/data -ip.bind=0.0.0.0 -master.volumeSizeLimitMB=1024 -volume.max=0           -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
+    ports:
+      - "8333:8333"
+    networks:
+      - compose_net
+    volumes:
+      - storage_data:/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget -q -O /dev/null http://localhost:8333/healthz || exit 1",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  # ============================================================
+  # LOGGING - Seq
+  # ============================================================
   pontuei-seq:
     image: datalust/seq:latest
     restart: always
@@ -43,7 +203,17 @@ services:
       SEQ_FIRSTRUN_ADMINPASSWORD: ${SEQ_FIRSTRUN_ADMINPASSWORD}
     ports:
       - "5341:80"
-    volumes:
-      - seq-data:/data
     networks:
       - compose_net
+    volumes:
+      - seq_data:/data
+
+volumes:
+  postgres_app_data:
+  redis_data:
+  storage_data:
+  seq_data:
+
+networks:
+  compose_net:
+    driver: bridge

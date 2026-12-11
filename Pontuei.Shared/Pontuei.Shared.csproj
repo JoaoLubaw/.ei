@@ -1,0 +1,12 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+     <RootNamespace>Pontuei.Shared</RootNamespace>
+    <!-- Release version: must match the version tag and the app's ApplicationDisplayVersion (checked by release.yml). -->
+    <Version>1.0.0</Version>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

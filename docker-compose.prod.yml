@@ -1,0 +1,50 @@
+services:
+  # ============================================================
+  # API - Production server configuration
+  # Only reachable through Caddy (no published port).
+  # ============================================================
+  pontuei-api:
+    image: ${API_IMAGE:-ghcr.io/joaolubaw/pontuei-api:latest}
+    build: !reset null
+    ports: !reset []
+
+  # ============================================================
+  # Internal services: never published on the server's public interfaces.
+  # (Docker-published ports bypass host firewalls such as ufw.)
+  # ============================================================
+  pontuei-db:
+    ports: !reset []
+
+  pontuei-redis:
+    ports: !reset []
+
+  pontuei-storage:
+    # S3 API is served by Caddy (storage.pontuei.joaolubawaski.com.br) for the app's pre-signed media URLs.
+    ports: !reset []
+
+  pontuei-seq:
+    # Served by Caddy (seq.pontuei.joaolubawaski.com.br).
+    ports: !reset []
+
+  # ============================================================
+  # Reverse Proxy - Caddy Server (HTTPS)
+  # ============================================================
+  pontuei-caddy:
+    image: caddy:latest
+    restart: always
+    container_name: pontuei-caddy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - compose_net
+    depends_on:
+      - pontuei-api
+
+volumes:
+  caddy_data:
+  caddy_config:

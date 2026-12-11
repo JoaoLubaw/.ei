@@ -6,5 +6,21 @@ secrets.yaml
 *.diff
 .git
 
-Pontuei.Api/obj
+*/obj
 *.Development.json
+
+*/bin
+*/.idea
+*/.cursor
+
+undefined
+*.csproj.user
+
+google-services.json
+appsettings.Local.json
+
+# Service-account / credential files
+*credentials*.json
+*-service-account*.json
+
+.claude/.temp

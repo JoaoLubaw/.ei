@@ -1,0 +1,207 @@
+name: Release
+
+# Runs when a version tag is pushed (e.g. `git tag v1.0.0 && git push origin v1.0.0`):
+#   1. checks the tag matches ApplicationDisplayVersion in Pontuei.App.csproj;
+#   2. builds the API image (tags: v1.0.0, sha-xxxxxxx, latest);
+#   3. deploys to the server: copies compose files, Caddyfile, database/ and assets/, applies the
+#      pending database migrations, updates the API and recreates Caddy;
+#   4. builds the signed Android app (AAB + APK) and sends the APK to Firebase testers;
+#   5. creates the GitHub release with the AAB and the APK attached.
+
+on:
+    push:
+        tags:
+            - "v*.*.*"
+
+env:
+    REGISTRY: ghcr.io
+    IMAGE_NAME: joaolubaw/pontuei-api
+
+jobs:
+    # ─────────────────────────────────────────────────
+    # 1 — The tag must match the app version
+    # ─────────────────────────────────────────────────
+    check-version:
+        name: Check version
+        runs-on: ubuntu-latest
+        outputs:
+            version: ${{ steps.version.outputs.version }}
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v4
+
+            - name: Compare tag with the app, API and Shared versions
+              id: version
+              run: |
+                  TAG_VERSION="${GITHUB_REF_NAME#v}"
+                  APP_VERSION=$(sed -n 's:.*<ApplicationDisplayVersion>\(.*\)</ApplicationDisplayVersion>.*:\1:p' Pontuei.App/Pontuei.App.csproj)
+                  API_VERSION=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Pontuei.Api/Pontuei.Api.csproj)
+                  SHARED_VERSION=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Pontuei.Shared/Pontuei.Shared.csproj)
+                  echo "tag: $TAG_VERSION | app: $APP_VERSION | api: $API_VERSION | shared: $SHARED_VERSION"
+                  FAILED=0
+                  for pair in "Pontuei.App.csproj (ApplicationDisplayVersion):$APP_VERSION" \
+                              "Pontuei.Api.csproj (Version):$API_VERSION" \
+                              "Pontuei.Shared.csproj (Version):$SHARED_VERSION"; do
+                    if [ "${pair##*:}" != "$TAG_VERSION" ]; then
+                      echo "::error::Tag v$TAG_VERSION does not match ${pair%:*} = ${pair##*:}. Bump it before tagging."
+                      FAILED=1
+                    fi
+                  done
+                  [ "$FAILED" -eq 0 ] || exit 1
+                  echo "version=$TAG_VERSION" >> "$GITHUB_OUTPUT"
+
+    # ─────────────────────────────────────────────────
+    # 2 — API image
+    # ─────────────────────────────────────────────────
+    api-image:
+        name: Build & Push API image
+        runs-on: ubuntu-latest
+        needs: check-version
+        permissions:
+            contents: read
+            packages: write
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v4
+
+            - name: Set up QEMU
+              uses: docker/setup-qemu-action@v3
+
+            - name: Set up Docker Buildx
+              uses: docker/setup-buildx-action@v3
+
+            - name: Log in to GHCR
+              uses: docker/login-action@v3
+              with:
+                  registry: ${{ env.REGISTRY }}
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+
+            - name: Extract Docker metadata
+              id: meta
+              uses: docker/metadata-action@v5
+              with:
+                  images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+                  tags: |
+                      type=raw,value=v${{ needs.check-version.outputs.version }}
+                      type=sha,prefix=sha-
+                      type=raw,value=latest
+
+            - name: Build & Push
+              uses: docker/build-push-action@v5
+              with:
+                  context: .
+                  file: ./Pontuei.Api/Dockerfile
+                  push: true
+                  platforms: linux/amd64,linux/arm64
+                  tags: ${{ steps.meta.outputs.tags }}
+                  labels: ${{ steps.meta.outputs.labels }}
+                  build-args: |
+                      DOTNET_CONFIGURATION=Release
+                  cache-from: type=gha
+                  cache-to: type=gha,mode=max
+
+    # ─────────────────────────────────────────────────
+    # 3 — Deploy: files, database migrations, API, Caddy
+    # ─────────────────────────────────────────────────
+    deploy:
+        name: Deploy to Server
+        runs-on: ubuntu-latest
+        needs: [check-version, api-image]
+        environment:
+            name: production
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v4
+
+            # Everything the server's compose setup reads from disk. .env.production stays on the
+            # server (never in the repo).
+            - name: Copy compose files, Caddyfile, database and assets
+              uses: appleboy/scp-action@v0.1.7
+              with:
+                  host: ${{ secrets.SSH_HOST }}
+                  username: ${{ secrets.SSH_USER }}
+                  key: ${{ secrets.SSH_PRIVATE_KEY }}
+                  port: ${{ secrets.SSH_PORT || 22 }}
+                  source: "docker-compose.yml,docker-compose.prod.yml,caddy/Caddyfile,database,assets"
+                  target: ${{ secrets.DEPLOY_DIR || '/opt/pontuei' }}
+
+            - name: Migrate database and update services
+              uses: appleboy/ssh-action@v1.0.3
+              with:
+                  host: ${{ secrets.SSH_HOST }}
+                  username: ${{ secrets.SSH_USER }}
+                  key: ${{ secrets.SSH_PRIVATE_KEY }}
+                  port: ${{ secrets.SSH_PORT || 22 }}
+                  script: |
+                      set -e
+
+                      cd "${{ secrets.DEPLOY_DIR || '/opt/pontuei' }}"
+                      export API_IMAGE="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:v${{ needs.check-version.outputs.version }}"
+                      COMPOSE="docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.production"
+
+                      echo ">>> Release v${{ needs.check-version.outputs.version }} — $API_IMAGE"
+
+                      echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+                      docker pull "$API_IMAGE"
+
+                      # 1. Database: walk db_version through the pending migrations (one transaction
+                      #    per file). If one fails the deploy stops here and the API is not touched.
+                      $COMPOSE run --rm -e AUTO_MIGRATE=true pontuei-db-migrate
+
+                      # 2. API
+                      $COMPOSE up -d --no-deps --pull never pontuei-api
+
+                      # 3. Caddy: recreated so it picks up the new Caddyfile (a single-file bind mount
+                      #    keeps pointing at the old file after it is replaced).
+                      $COMPOSE up -d --no-deps --force-recreate pontuei-caddy
+
+                      docker image prune -f
+                      echo ">>> Release v${{ needs.check-version.outputs.version }} deployed"
+
+    # ─────────────────────────────────────────────────
+    # 4 — Android app (signed AAB + APK, testers)
+    # ─────────────────────────────────────────────────
+    android:
+        name: Android app
+        needs: check-version
+        uses: ./.github/workflows/app-distribute.yml
+        with:
+            release_notes: "Versão ${{ needs.check-version.outputs.version }}"
+        secrets: inherit
+
+    # ─────────────────────────────────────────────────
+    # 5 — GitHub release with the packages attached
+    # ─────────────────────────────────────────────────
+    github-release:
+        name: GitHub release
+        runs-on: ubuntu-latest
+        needs: [check-version, deploy, android]
+        permissions:
+            contents: write
+        steps:
+            - name: Download AAB + APK
+              uses: actions/download-artifact@v4
+              with:
+                  name: pontuei-android
+                  path: dist
+
+            - name: Name the packages after the version
+              run: |
+                  V="${{ needs.check-version.outputs.version }}"
+                  mv dist/com.pontuei.app-Signed.aab "dist/pontuei-$V.aab"
+                  mv dist/com.pontuei.app-Signed.apk "dist/pontuei-$V.apk"
+                  # Fixed-name copy for a permanent link to the newest APK (site download button):
+                  # https://github.com/JoaoLubaw/.ei/releases/latest/download/pontuei.apk
+                  cp "dist/pontuei-$V.apk" dist/pontuei.apk
+                  ls -la dist
+
+            - name: Create release
+              uses: softprops/action-gh-release@v2
+              with:
+                  name: v${{ needs.check-version.outputs.version }}
+                  generate_release_notes: true
+                  files: |
+                      dist/pontuei-${{ needs.check-version.outputs.version }}.aab
+                      dist/pontuei-${{ needs.check-version.outputs.version }}.apk
+                      dist/pontuei.apk

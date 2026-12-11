@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<views:BasePage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Pontuei.App.Views.HomePage"
+             x:DataType="views:HomePage"
+             x:Name="HomeRoot"
+             PadScrollForHeader="False"
+             xmlns:views="clr-namespace:Pontuei.App.Views"
+             xmlns:local="clr-namespace:Pontuei.App.Views"
+             xmlns:controls="clr-namespace:Pontuei.App.Controls"
+             xmlns:ffimageloading="clr-namespace:FFImageLoading.Maui;assembly=FFImageLoading.Maui"
+             Shell.NavBarIsVisible="False"
+             NavigationPage.HasNavigationBar="False"
+             BackgroundColor="#EDE8E8">
+
+    <!-- Overlay de carregamento — visível enquanto IsLoading=True -->
+    <Grid>
+    <ActivityIndicator IsRunning="{Binding IsLoading}"
+                       IsVisible="{Binding IsLoading}"
+                       Color="#3A6B4A"
+                       VerticalOptions="Center"
+                       HorizontalOptions="Center"
+                       ZIndex="10" />
+
+    <!-- Cards fixos logo abaixo do cabeçalho (nunca passam por baixo dele); só a lista rola. -->
+    <Grid RowDefinitions="Auto, *"
+          Padding="0,86,0,0"
+          IsVisible="{Binding IsNotLoading}">
+
+        <!-- ── CAROUSEL DE CARDS ──────────────────────────────────── -->
+        <!-- Pilha estilo Google Wallet: os próximos cards aparecem como faixas acima do atual,
+             indicando que dá pra deslizar para trocar. O card da frente começa em y=25.
+             Só transformações (translação/escala) são animadas: baratas por quadro. -->
+        <Grid x:Name="CardStack" Grid.Row="0" Margin="24,0,24,0" HeightRequest="260">
+        <!-- Terceiro card (segunda faixa da pilha): também é um card de verdade, para que ao
+             subir para a primeira faixa nada mude de cor nem salte. BindingContext no código. -->
+        <controls:ProgramCardView x:Name="SecondCard"
+                                  IsVisible="{Binding Source={x:Reference HomeRoot}, Path=HasSecondPeek}"
+                                  Margin="0,25,0,0"
+                                  VerticalOptions="Start"
+                                  Scale="0.86"
+                                  TranslationY="-38"
+                                  InputTransparent="True" />
+        <!-- Próximo card, completo, atrás do atual: em repouso é a primeira faixa da pilha
+             (escala 0.93 → 12 px mais estreito de cada lado, 12 px acima); durante o arrasto
+             cresce até a posição da frente, acompanhando o dedo. -->
+        <!-- BindingContext definido no código: sempre o próximo card. -->
+        <controls:ProgramCardView x:Name="BackCard"
+                                  IsVisible="{Binding Source={x:Reference HomeRoot}, Path=HasFirstPeek}"
+                                  Margin="0,25,0,0"
+                                  VerticalOptions="Start"
+                                  Scale="0.93"
+                                  TranslationY="-19"
+                                  InputTransparent="True" />
+
+        <!-- Card da frente: segue o dedo na horizontal (HomePage.OnCardPanUpdated). -->
+        <controls:ProgramCardView x:Name="FrontCard"
+                                  BindingContext="{Binding SelectedCard}"
+                                  IsVisible="{Binding Source={x:Reference HomeRoot}, Path=HasCards}"
+                                  Margin="0,25,0,0"
+                                  VerticalOptions="Start"
+                                  InputTransparent="True" />
+
+        <!-- Card anterior: estacionado fora da tela, à esquerda; ao arrastar para a direita ele
+             volta entrando por cima enquanto o da frente afunda na pilha. -->
+        <controls:ProgramCardView x:Name="IncomingCard"
+                                  IsVisible="{Binding Source={x:Reference HomeRoot}, Path=HasFirstPeek}"
+                                  Margin="0,25,0,0"
+                                  VerticalOptions="Start"
+                                  TranslationX="-3000"
+                                  InputTransparent="True" />
+
+        <!-- Camada de toque parada por cima do card: recebe o arrasto e o toque.
+             O gesto não pode ficar no card que se move — no Android as coordenadas do
+             arrasto ficam relativas a ele e o card "trava"/treme. -->
+        <BoxView x:Name="CardTouchLayer"
+                 Color="Transparent"
+                 Margin="0,25,0,0"
+                 HeightRequest="200"
+                 VerticalOptions="Start"
+                 IsVisible="{Binding HasCards}">
+            <BoxView.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnCardTapped" />
+                <PanGestureRecognizer PanUpdated="OnCardPanUpdated" />
+            </BoxView.GestureRecognizers>
+        </BoxView>
+        </Grid>
+
+
+        <ScrollView Grid.Row="1"
+                    VerticalScrollBarVisibility="Never"
+                    Padding="0,0,0,120">
+            <VerticalStackLayout Spacing="0">
+                <!-- ── BLOCO DE TRANSAÇÕES ────────────────────────────────── -->
+                <VerticalStackLayout Spacing="0">
+
+                    <!-- Arredondamento topo -->
+                    <Border BackgroundColor="Transparent" StrokeThickness="0" HeightRequest="12">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="32,32,0,0" />
+                        </Border.StrokeShape>
+                    </Border>
+
+                    <Label x:Name="ExpectedCountLabel"
+                           Text="Transações esperadas:"
+                           Margin="28,0,28,16"
+                           TextColor="#1A1A1A"
+                           FontFamily="PoppinsRegular"
+                           FontSize="19" />
+
+                    <!-- Lista simples (programas individuais) -->
+                    <VerticalStackLayout x:Name="TransactionsList"
+                                         BindableLayout.ItemsSource="{Binding CurrentTransactions}"
+                                         IsVisible="{Binding HasSimpleList}"
+                                         Spacing="0">
+
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="local:DashboardTransactionItem">
+                                <Grid Margin="24,0,24,20">
+                                    <!-- Toque em toda a área do card -->
+                                    <Grid.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnTransactionTapped"
+                                                              CommandParameter="{Binding .}" />
+                                    </Grid.GestureRecognizers>
+                                    <controls:TransactionCardView />
+                                </Grid>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+
+                    <!-- Lista agrupada (card Outros) -->
+                    <VerticalStackLayout x:Name="GroupedTransactionsList"
+                                         BindableLayout.ItemsSource="{Binding CurrentGroups}"
+                                         IsVisible="{Binding HasGroups}"
+                                         Spacing="0">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="local:DashboardTransactionGroup">
+                                <VerticalStackLayout Spacing="0">
+                                    <Label Text="{Binding GroupName}"
+                                           Margin="28,8,28,8"
+                                           TextColor="#6B6B6B"
+                                           FontFamily="PoppinsSemibold"
+                                           FontSize="13" />
+                                    <BoxView HeightRequest="1" Color="#E0D8D8" Margin="24,0,24,8" />
+
+                                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding Transactions}"
+                                                         Spacing="0">
+                                        <BindableLayout.ItemTemplate>
+                                            <DataTemplate x:DataType="local:DashboardTransactionItem">
+                                                <Grid Margin="24,0,24,20">
+                                                    <!-- Toque em toda a área do card -->
+                                                    <Grid.GestureRecognizers>
+                                                        <TapGestureRecognizer Tapped="OnTransactionTapped"
+                                                                              CommandParameter="{Binding .}" />
+                                                    </Grid.GestureRecognizers>
+                                                    <controls:TransactionCardView />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </BindableLayout.ItemTemplate>
+                                    </VerticalStackLayout>
+                                </VerticalStackLayout>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+
+                    <!-- Separador e link de histórico -->
+                    <BoxView HeightRequest="1" Color="#E0D8D8" Margin="24,12,24,12" />
+                    <Label Text="Ver transações passadas"
+                           TextColor="#6B6B6B"
+                           FontFamily="PoppinsRegular"
+                           FontSize="14"
+                           HorizontalOptions="Center"
+                           Margin="0,0,0,24">
+                        <Label.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnViewPastTransactionsTapped" />
+                        </Label.GestureRecognizers>
+                    </Label>
+
+                </VerticalStackLayout>
+                <!-- ── FIM BLOCO DE TRANSAÇÕES ────────────────────────────── -->
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <!-- Esmaecido no topo da lista: os itens somem suavemente ao rolar para baixo dos cards. -->
+        <BoxView Grid.Row="1"
+                 HeightRequest="24"
+                 VerticalOptions="Start"
+                 InputTransparent="True">
+            <BoxView.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Color="#EDE8E8" Offset="0" />
+                    <GradientStop Color="#00EDE8E8" Offset="1" />
+                </LinearGradientBrush>
+            </BoxView.Background>
+        </BoxView>
+    </Grid>
+    </Grid>
+
+</views:BasePage>

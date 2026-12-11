@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Card de transação da home (listas simples e agrupada).
+     Atrasada: borda vermelha + sombra vermelha ("iluminada"); demais: sombra neutra suave.
+     O toque é tratado pelo container na HomePage. -->
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:views="clr-namespace:Pontuei.App.Views"
+             x:Class="Pontuei.App.Controls.TransactionCardView"
+             x:DataType="views:DashboardTransactionItem">
+
+    <!-- Atrasada: um card vermelho atrás e o branco por cima, deslocado para a direita
+         → borda irregular (grossa nas laterais, fina em cima/embaixo) + brilho vermelho.
+         Cards com outro acima ganham um degradê no topo (a "sombra" do card de cima).
+         Normal: só o card branco com sombra para baixo/direita (efeito 3D).
+         Cada card instancia as próprias sombras (nada de Shadow compartilhada via trigger). -->
+    <Grid>
+        <Border IsVisible="{Binding IsOverdue}"
+                BackgroundColor="#C8102E"
+                StrokeThickness="0">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="16" />
+            </Border.StrokeShape>
+            <Border.Shadow>
+                <Shadow Brush="#C8102E" Offset="8,6" Radius="22" Opacity="0.45" />
+            </Border.Shadow>
+        </Border>
+
+        <Border Background="{Binding CardBackground}"
+                StrokeThickness="0"
+                Margin="{Binding CardInset}"
+                Padding="18,14">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="14" />
+            </Border.StrokeShape>
+            <Border.Shadow>
+                <Shadow Brush="Black" Offset="6,10" Radius="18" Opacity="{Binding CardShadowOpacity}" />
+            </Border.Shadow>
+
+            <Grid ColumnDefinitions="*, Auto" RowDefinitions="Auto, Auto" ColumnSpacing="12">
+                <Label Grid.Row="0" Grid.Column="0"
+                       Text="{Binding Description}"
+                       TextColor="#1A1A1A"
+                       FontFamily="PoppinsSemibold"
+                       FontSize="16"
+                       LineBreakMode="TailTruncation" />
+                <Label Grid.Row="0" Grid.Column="1"
+                       Text="{Binding FormattedPoints}"
+                       TextColor="#1A1A1A"
+                       FontFamily="PoppinsSemibold"
+                       FontSize="16"
+                       HorizontalOptions="End" />
+                <Label Grid.Row="1" Grid.Column="0"
+                       Text="{Binding StoreDisplay}"
+                       TextColor="#1A1A1A"
+                       FontFamily="PoppinsRegular"
+                       FontSize="12"
+                       LineBreakMode="TailTruncation" />
+                <Label Grid.Row="1" Grid.Column="1"
+                       Text="{Binding FormattedDate}"
+                       TextColor="#9E9E9E"
+                       FontFamily="PoppinsRegular"
+                       FontSize="12"
+                       HorizontalOptions="End" />
+            </Grid>
+        </Border>
+    </Grid>
+</ContentView>

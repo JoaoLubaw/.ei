@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<toolkit:Popup
+    x:Class="Pontuei.App.Controls.CalendarPopup"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+    xmlns:local="clr-namespace:Pontuei.App.Controls"
+    x:TypeArguments="x:Object"
+    CanBeDismissedByTappingOutsideOfPopup="True"
+    BackgroundColor="Transparent">
+
+    <!-- 
+        Sombra / fundo escurecido é responsabilidade da CommunityToolkit.
+        O popup em si é um cartão arredondado flutuando na tela.
+    -->
+    <Border
+        BackgroundColor="#1C1C1E"
+        StrokeShape="RoundRectangle 20"
+        StrokeThickness="0"
+        Padding="0"
+        WidthRequest="320">
+
+        <Grid RowDefinitions="Auto, Auto, Auto, Auto" Padding="20,20,20,16">
+
+            <!-- ── Cabeçalho: mês/ano + setas ── -->
+            <Grid Grid.Row="0" ColumnDefinitions="Auto, *, Auto" Margin="0,0,0,16">
+
+                <!-- Seta esquerda -->
+                <Border
+                    Grid.Column="0"
+                    BackgroundColor="#2C2C2E"
+                    StrokeShape="RoundRectangle 10"
+                    StrokeThickness="0"
+                    WidthRequest="36" HeightRequest="36">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnPrevMonthTapped" />
+                    </Border.GestureRecognizers>
+                    <Label
+                        Text="‹"
+                        TextColor="White"
+                        FontSize="22"
+                        HorizontalOptions="Center"
+                        VerticalOptions="Center"
+                        Margin="0,-2,0,0" />
+                </Border>
+
+                <!-- Título mês/ano -->
+                <Label
+                    Grid.Column="1"
+                    x:Name="MonthYearLabel"
+                    TextColor="White"
+                    FontFamily="PoppinsSemibold"
+                    FontSize="15"
+                    HorizontalOptions="Center"
+                    VerticalOptions="Center" />
+
+                <!-- Seta direita -->
+                <Border
+                    Grid.Column="2"
+                    BackgroundColor="#2C2C2E"
+                    StrokeShape="RoundRectangle 10"
+                    StrokeThickness="0"
+                    WidthRequest="36" HeightRequest="36">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnNextMonthTapped" />
+                    </Border.GestureRecognizers>
+                    <Label
+                        Text="›"
+                        TextColor="White"
+                        FontSize="22"
+                        HorizontalOptions="Center"
+                        VerticalOptions="Center"
+                        Margin="0,-2,0,0" />
+                </Border>
+            </Grid>
+
+            <!-- ── Cabeçalho dos dias da semana ── -->
+            <Grid Grid.Row="1"
+                  ColumnDefinitions="*,*,*,*,*,*,*"
+                  Margin="0,0,0,8">
+                <Label Grid.Column="0" Text="D" TextColor="#8E8E93" FontSize="11" FontFamily="PoppinsSemibold" HorizontalOptions="Center" />
+                <Label Grid.Column="1" Text="S" TextColor="#8E8E93" FontSize="11" FontFamily="PoppinsSemibold" HorizontalOptions="Center" />
+                <Label Grid.Column="2" Text="T" TextColor="#8E8E93" FontSize="11" FontFamily="PoppinsSemibold" HorizontalOptions="Center" />
+                <Label Grid.Column="3" Text="Q" TextColor="#8E8E93" FontSize="11" FontFamily="PoppinsSemibold" HorizontalOptions="Center" />
+                <Label Grid.Column="4" Text="Q" TextColor="#8E8E93" FontSize="11" FontFamily="PoppinsSemibold" HorizontalOptions="Center" />
+                <Label Grid.Column="5" Text="S" TextColor="#8E8E93" FontSize="11" FontFamily="PoppinsSemibold" HorizontalOptions="Center" />
+                <Label Grid.Column="6" Text="S" TextColor="#8E8E93" FontSize="11" FontFamily="PoppinsSemibold" HorizontalOptions="Center" />
+            </Grid>
+
+            <!-- ── Grade de dias (gerada via code-behind) ── -->
+            <Grid
+                Grid.Row="2"
+                x:Name="DaysGrid"
+                RowDefinitions="*,*,*,*,*,*"
+                ColumnDefinitions="*,*,*,*,*,*,*"
+                RowSpacing="4"
+                ColumnSpacing="0"
+                Margin="0,0,0,16" />
+
+            <!-- ── Botões Cancelar / Confirmar ── -->
+            <Grid Grid.Row="3" ColumnDefinitions="*, 8, *">
+
+                <Border
+                    Grid.Column="0"
+                    BackgroundColor="#2C2C2E"
+                    StrokeShape="RoundRectangle 12"
+                    StrokeThickness="0"
+                    HeightRequest="44">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnCancelTapped" />
+                    </Border.GestureRecognizers>
+                    <Label
+                        Text="Cancelar"
+                        TextColor="#8E8E93"
+                        FontFamily="PoppinsSemibold"
+                        FontSize="14"
+                        HorizontalOptions="Center"
+                        VerticalOptions="Center" />
+                </Border>
+
+                <Border
+                    Grid.Column="2"
+                    x:Name="ConfirmButton"
+                    BackgroundColor="#3A6B4A"
+                    StrokeShape="RoundRectangle 12"
+                    StrokeThickness="0"
+                    HeightRequest="44">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnConfirmTapped" />
+                    </Border.GestureRecognizers>
+                    <Label
+                        Text="Confirmar"
+                        TextColor="White"
+                        FontFamily="PoppinsBold"
+                        FontSize="14"
+                        HorizontalOptions="Center"
+                        VerticalOptions="Center" />
+                </Border>
+            </Grid>
+
+        </Grid>
+    </Border>
+</toolkit:Popup>
