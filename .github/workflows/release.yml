@@ -30,16 +30,24 @@ jobs:
             - name: Checkout
               uses: actions/checkout@v4
 
-            - name: Compare tag and ApplicationDisplayVersion
+            - name: Compare tag with the app, API and Shared versions
               id: version
               run: |
                   TAG_VERSION="${GITHUB_REF_NAME#v}"
                   APP_VERSION=$(sed -n 's:.*<ApplicationDisplayVersion>\(.*\)</ApplicationDisplayVersion>.*:\1:p' Pontuei.App/Pontuei.App.csproj)
-                  echo "tag: $TAG_VERSION | app: $APP_VERSION"
-                  if [ "$TAG_VERSION" != "$APP_VERSION" ]; then
-                    echo "::error::Tag v$TAG_VERSION does not match ApplicationDisplayVersion $APP_VERSION in Pontuei.App.csproj. Bump it before tagging."
-                    exit 1
-                  fi
+                  API_VERSION=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Pontuei.Api/Pontuei.Api.csproj)
+                  SHARED_VERSION=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Pontuei.Shared/Pontuei.Shared.csproj)
+                  echo "tag: $TAG_VERSION | app: $APP_VERSION | api: $API_VERSION | shared: $SHARED_VERSION"
+                  FAILED=0
+                  for pair in "Pontuei.App.csproj (ApplicationDisplayVersion):$APP_VERSION" \
+                              "Pontuei.Api.csproj (Version):$API_VERSION" \
+                              "Pontuei.Shared.csproj (Version):$SHARED_VERSION"; do
+                    if [ "${pair##*:}" != "$TAG_VERSION" ]; then
+                      echo "::error::Tag v$TAG_VERSION does not match ${pair%:*} = ${pair##*:}. Bump it before tagging."
+                      FAILED=1
+                    fi
+                  done
+                  [ "$FAILED" -eq 0 ] || exit 1
                   echo "version=$TAG_VERSION" >> "$GITHUB_OUTPUT"
 
     # ─────────────────────────────────────────────────

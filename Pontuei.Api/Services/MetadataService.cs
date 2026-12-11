@@ -63,7 +63,7 @@ public class MetadataService : IMetadataService
         {
             VersionNumber = dbVersion.VersionNumber,
             DbVersionNotes = dbVersion.VersionNotes,
-            ApiVersion = version?.ToString() ?? "Unknown"
+            ApiVersion = version?.ToString(3) ?? "Unknown"
         };
 
         _logger.LogInformation("Retrieved database version {DbVersionId} for user {UserId}.", dbVersion.DbVersionId, currentUser);
