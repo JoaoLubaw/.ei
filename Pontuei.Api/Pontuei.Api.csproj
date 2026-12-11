@@ -3,7 +3,8 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>Pontuei.Api</RootNamespace>
-    <Version>0.0.0.3</Version>
+    <!-- Release version: must match the version tag and the app's ApplicationDisplayVersion (checked by release.yml). -->
+    <Version>1.0.0</Version>
     <Product>Pontuei Api</Product>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

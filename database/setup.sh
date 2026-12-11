@@ -51,5 +51,6 @@ for f in P04*.sql; do
     echo "$f"
     psql -v ON_ERROR_STOP=1 -U pontuei -d pontuei -f "$f"
 done
-# Baseline only (db_version = 1.0.0). Newer versions are applied by the
+# The baseline describes the latest schema and inserts every version into db_version, so a fresh
+# database is born at the latest version. Existing databases are upgraded by the
 # pontuei-db-migrate service (database/migrations/auto-migrator.sh) on every `docker compose up`.
