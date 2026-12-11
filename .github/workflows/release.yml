@@ -145,6 +145,11 @@ jobs:
                       echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
                       docker pull "$API_IMAGE"
 
+                      # 0. Database image: database/Dockerfile bakes the baseline scripts in, so it must
+                      #    be rebuilt from the files just copied (compose never rebuilds an existing image
+                      #    on its own; a stale one would initialize a fresh volume with an old schema).
+                      $COMPOSE build pontuei-db
+
                       # 1. Database: walk db_version through the pending migrations (one transaction
                       #    per file). If one fails the deploy stops here and the API is not touched.
                       $COMPOSE run --rm -e AUTO_MIGRATE=true pontuei-db-migrate
