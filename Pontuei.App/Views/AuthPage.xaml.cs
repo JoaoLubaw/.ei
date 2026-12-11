@@ -399,6 +399,12 @@ public partial class AuthPage : ContentPage
         ConfirmEyeIcon.Source = _confirmPasswordVisible ? "eye.svg" : "eye_crossed.svg";
     }
 
+    private async void OnOpenTermsTapped(object sender, TappedEventArgs e) =>
+        await AppConstants.OpenPageAsync(AppConstants.TermsOfUseUrl);
+
+    private async void OnOpenPrivacyTapped(object sender, TappedEventArgs e) =>
+        await AppConstants.OpenPageAsync(AppConstants.PrivacyPolicyUrl);
+
     private void OnTermsTapped(object sender, TappedEventArgs e)
     {
         _termsAccepted = !_termsAccepted;

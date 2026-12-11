@@ -553,15 +553,13 @@
                                     Margin="14,-6,0,12"
                                     IsVisible="False" />
 
-                                <!-- Checkbox — Termos de Uso -->
+                                <!-- Checkbox — Termos de Uso: the box and the plain text toggle it;
+                                     "Termos de Uso" and "Política de Privacidade" open the pages. -->
                                 <Grid
                                     ColumnDefinitions="Auto,*"
                                     Margin="2,4,2,8"
                                     ColumnSpacing="10"
                                     VerticalOptions="Center">
-                                    <Grid.GestureRecognizers>
-                                        <TapGestureRecognizer Tapped="OnTermsTapped" />
-                                    </Grid.GestureRecognizers>
                                     <Border
                                         Grid.Column="0"
                                         x:Name="TermsCheckBorder"
@@ -572,6 +570,9 @@
                                         StrokeThickness="2"
                                         VerticalOptions="Start"
                                         Margin="0,1,0,0">
+                                        <Border.GestureRecognizers>
+                                            <TapGestureRecognizer Tapped="OnTermsTapped" />
+                                        </Border.GestureRecognizers>
                                         <Border.StrokeShape>
                                             <RoundRectangle CornerRadius="4" />
                                         </Border.StrokeShape>
@@ -592,14 +593,45 @@
                                                     Text="Confirmo que li e concordo com os "
                                                     TextColor="#1A1A1A"
                                                     FontFamily="PoppinsRegular"
-                                                    FontSize="13" />
+                                                    FontSize="13">
+                                                    <Span.GestureRecognizers>
+                                                        <TapGestureRecognizer Tapped="OnTermsTapped" />
+                                                    </Span.GestureRecognizers>
+                                                </Span>
                                                 <Span
-                                                    Text="Termos de Uso e Privacidade."
+                                                    Text="Termos de Uso"
                                                     TextColor="#427A5B"
                                                     FontFamily="PoppinsSemibold"
                                                     TextDecorations="Underline"
                                                     FontSize="13">
+                                                    <Span.GestureRecognizers>
+                                                        <TapGestureRecognizer Tapped="OnOpenTermsTapped" />
+                                                    </Span.GestureRecognizers>
                                                 </Span>
+                                                <Span
+                                                    Text=" e com a "
+                                                    TextColor="#1A1A1A"
+                                                    FontFamily="PoppinsRegular"
+                                                    FontSize="13">
+                                                    <Span.GestureRecognizers>
+                                                        <TapGestureRecognizer Tapped="OnTermsTapped" />
+                                                    </Span.GestureRecognizers>
+                                                </Span>
+                                                <Span
+                                                    Text="Política de Privacidade"
+                                                    TextColor="#427A5B"
+                                                    FontFamily="PoppinsSemibold"
+                                                    TextDecorations="Underline"
+                                                    FontSize="13">
+                                                    <Span.GestureRecognizers>
+                                                        <TapGestureRecognizer Tapped="OnOpenPrivacyTapped" />
+                                                    </Span.GestureRecognizers>
+                                                </Span>
+                                                <Span
+                                                    Text="."
+                                                    TextColor="#1A1A1A"
+                                                    FontFamily="PoppinsRegular"
+                                                    FontSize="13" />
                                             </FormattedString>
                                         </Label.FormattedText>
                                     </Label>

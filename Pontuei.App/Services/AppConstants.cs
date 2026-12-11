@@ -4,6 +4,16 @@ public static class AppConstants
 {
     public const int MaxProgramSelection = 3;
 
+    // Public project pages (portfolio site): required by the Play Store and the LGPD.
+    public const string SiteUrl = "https://joaolubawaski.com.br/projetos/pontuei/";
+    public const string PrivacyPolicyUrl = SiteUrl + "privacidade/";
+    public const string TermsOfUseUrl = SiteUrl + "termos/";
+    public const string AccountDeletionUrl = SiteUrl + "excluir-conta/";
+
+    /// <summary>Opens a public page in the system browser (in-app browser tab when available).</summary>
+    public static Task OpenPageAsync(string url) =>
+        Browser.Default.OpenAsync(url, BrowserLaunchMode.SystemPreferred);
+
     /// <summary>
     /// Turns a URL/path returned by the API into an absolute URL the app can load:
     /// absolute URLs (pre-signed media) are kept, <c>/static/...</c> resolves against the API,

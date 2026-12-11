@@ -420,10 +420,16 @@ public partial class SettingsPage : BasePage
     }
 
     // ── FLUXOS DE SAÍDA / EXCLUSÃO ──
+    private async void OnOpenTermsTapped(object sender, TappedEventArgs e) =>
+        await AppConstants.OpenPageAsync(AppConstants.TermsOfUseUrl);
+
+    private async void OnOpenPrivacyTapped(object sender, TappedEventArgs e) =>
+        await AppConstants.OpenPageAsync(AppConstants.PrivacyPolicyUrl);
+
     private async void OnDeleteAccountClicked(object sender, EventArgs e)
     {
         // Neste caso excepcional de exclusão, um alerta nativo faz sentido por segurança (Safety Prompt).
-        bool confirm = await DisplayAlertAsync("Atenção", "Tem certeza que deseja deletar sua conta? Essa ação é irreversível.", "Deletar", "Cancelar");
+        bool confirm = await DisplayAlertAsync("Deletar conta", "Suas compras, comprovantes, notificações e dados pessoais serão apagados. Essa ação é irreversível. Deseja continuar?", "Deletar", "Cancelar");
         if (!confirm) return;
 
         var response = await _userApi.DeleteAccountAsync(_userId);

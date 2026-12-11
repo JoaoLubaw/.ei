@@ -178,7 +178,26 @@
             <!-- BOTÃO: SAIR -->
             <Button Text="Sair" FontFamily="PoppinsSemibold" FontSize="15" TextColor="White" BackgroundColor="#3f3838" CornerRadius="26" HeightRequest="52" Clicked="OnLogoutClicked" />
 
-            <Label Text="{Binding AppVersionText}" TextColor="#9E9E9E" FontSize="11" FontFamily="PoppinsRegular" HorizontalOptions="Center" Margin="0,24,0,0" />
+            <!-- Public pages (Play Store / LGPD): open in the browser -->
+            <Label HorizontalOptions="Center" Margin="0,24,0,0" FontSize="12" FontFamily="PoppinsRegular">
+                <Label.FormattedText>
+                    <FormattedString>
+                        <Span Text="Termos de uso" TextColor="#3A6B4A" TextDecorations="Underline">
+                            <Span.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnOpenTermsTapped" />
+                            </Span.GestureRecognizers>
+                        </Span>
+                        <Span Text="   ·   " TextColor="#9E9E9E" />
+                        <Span Text="Política de privacidade" TextColor="#3A6B4A" TextDecorations="Underline">
+                            <Span.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnOpenPrivacyTapped" />
+                            </Span.GestureRecognizers>
+                        </Span>
+                    </FormattedString>
+                </Label.FormattedText>
+            </Label>
+
+            <Label Text="{Binding AppVersionText}" TextColor="#9E9E9E" FontSize="11" FontFamily="PoppinsRegular" HorizontalOptions="Center" Margin="0,10,0,0" />
         </VerticalStackLayout>
     </ScrollView>
 </views:BasePage>
