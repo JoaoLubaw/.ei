@@ -125,6 +125,7 @@ public partial class NotificationsPage : BasePage
                 if (response.IsSuccess)
                 {
                     item.IsRead = true;
+                    InvalidateUnreadBadge();
                     RefreshState();
                 }
             }
@@ -137,7 +138,7 @@ public partial class NotificationsPage : BasePage
         // Notifications about a transaction open it, so the user can update its status right away.
         if (item.TransactionId.HasValue)
         {
-            await Shell.Current.GoToAsync("transaction-detail", new Dictionary<string, object>
+            await Shell.Current.GoToAsync("transaction-detail", new ShellNavigationQueryParameters
             {
                 { "transactionId", item.TransactionId.Value.ToString() }
             });
@@ -160,6 +161,7 @@ public partial class NotificationsPage : BasePage
                 {
                     n.IsRead = true;
                 }
+                InvalidateUnreadBadge();
                 RefreshState();
             }
         }
@@ -201,6 +203,9 @@ public sealed class NotificationItem : INotifyPropertyChanged
     }
 
     public double CardOpacity => IsRead ? 0.5 : 1.0;
+
+    /// <summary>Notices without points (e.g. receipts about to be deleted) hide the "0 pts".</summary>
+    public bool HasPoints => Points > 0;
 
     public string FormattedPoints =>
         $"{Points.ToString("N0", CultureInfo.GetCultureInfo("pt-BR"))} pts";

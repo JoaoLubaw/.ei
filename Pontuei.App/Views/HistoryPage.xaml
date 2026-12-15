@@ -12,16 +12,17 @@
 
     <Grid>
         <!-- LOADING OVERLAY -->
-        <ActivityIndicator IsRunning="{Binding IsLoading}"
-                           IsVisible="{Binding IsLoading}"
+        <ActivityIndicator IsRunning="{Binding ShowFullLoading}"
+                           IsVisible="{Binding ShowFullLoading}"
                            Color="#3A6B4A"
                            VerticalOptions="Center"
                            HorizontalOptions="Center"
                            ZIndex="10" />
 
-        <ScrollView VerticalScrollBarVisibility="Never" 
-                    Padding="0,0,0,110"
-                    IsVisible="{Binding IsNotLoading}">
+        <!-- Stays visible while loading: hiding it made the filters disappear and "Carregar mais"
+             jump back to the top of the list. -->
+        <ScrollView VerticalScrollBarVisibility="Never"
+                    Padding="0,0,0,110">
                     
             <VerticalStackLayout Spacing="0">
 
@@ -109,15 +110,12 @@
                 </Grid>
 
                 <!-- LISTA DE TRANSAÇÕES -->
-                <CollectionView ItemsSource="{Binding Transactions}"
-                                SelectionMode="None"
-                                Margin="24,0,24,0"
-                                VerticalOptions="Start">
-                    <CollectionView.ItemsLayout>
-                        <LinearItemsLayout Orientation="Vertical" ItemSpacing="12" />
-                    </CollectionView.ItemsLayout>
-
-                    <CollectionView.ItemTemplate>
+                <!-- A CollectionView inside a ScrollView loses virtualization and re-measures every
+                     item anyway; a plain stack is cheaper for these 20-item pages. -->
+                <VerticalStackLayout BindableLayout.ItemsSource="{Binding Transactions}"
+                                     Spacing="12"
+                                     Margin="24,0,24,0">
+                    <BindableLayout.ItemTemplate>
                         <DataTemplate x:DataType="local:HistoryTransactionItem">
                             <!-- A cor da borda representa o status (atrasada/recebida/padrão) -->
                             <Border Stroke="{Binding StatusColor}"
@@ -179,11 +177,19 @@
                                 </Grid>
                             </Border>
                         </DataTemplate>
-                    </CollectionView.ItemTemplate>
-                </CollectionView>
+                    </BindableLayout.ItemTemplate>
+                </VerticalStackLayout>
+
+                <Label Text="{Binding EmptyText}"
+                       IsVisible="{Binding HasNoTransactions}"
+                       TextColor="#6B6B6B"
+                       FontFamily="PoppinsRegular"
+                       FontSize="13"
+                       HorizontalTextAlignment="Center"
+                       Margin="32,24,32,0" />
 
                 <!-- PAGINAÇÃO -->
-                <Button Text="Carregar mais"
+                <Button Text="{Binding LoadMoreText}"
                         IsVisible="{Binding HasMore}"
                         Clicked="OnLoadMoreClicked"
                         Margin="24,12,24,0"

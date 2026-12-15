@@ -22,6 +22,22 @@
                        HorizontalOptions="Center"
                        ZIndex="10" />
 
+    <!-- First load failed (offline/server down): instead of a blank screen. -->
+    <VerticalStackLayout IsVisible="{Binding LoadFailed}"
+                         VerticalOptions="Center"
+                         HorizontalOptions="Center"
+                         Padding="32,0"
+                         Spacing="8"
+                         ZIndex="10">
+        <VerticalStackLayout.GestureRecognizers>
+            <TapGestureRecognizer Tapped="OnRetryLoadTapped" />
+        </VerticalStackLayout.GestureRecognizers>
+        <Label Text="Não foi possível carregar suas transações."
+               TextColor="#1A1A1A" FontFamily="PoppinsSemibold" FontSize="15" HorizontalTextAlignment="Center" />
+        <Label Text="Verifique sua conexão e toque aqui para tentar de novo."
+               TextColor="#6B6B6B" FontFamily="PoppinsRegular" FontSize="13" HorizontalTextAlignment="Center" />
+    </VerticalStackLayout>
+
     <!-- Cards fixos logo abaixo do cabeçalho (nunca passam por baixo dele); só a lista rola. -->
     <Grid RowDefinitions="Auto, *"
           Padding="0,86,0,0"
@@ -161,6 +177,16 @@
                                 </VerticalStackLayout>
                             </DataTemplate>
                         </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+
+                    <!-- Card without pending transactions: say so and point to the + button. -->
+                    <VerticalStackLayout IsVisible="{Binding ShowEmptyTransactions}"
+                                         Margin="28,0,28,8"
+                                         Spacing="4">
+                        <Label Text="Nenhuma compra aguardando pontos aqui."
+                               TextColor="#4A4A4A" FontFamily="PoppinsSemibold" FontSize="14" />
+                        <Label Text="Toque no + lá embaixo para registrar uma compra e acompanhar quando os pontos devem cair."
+                               TextColor="#6B6B6B" FontFamily="PoppinsRegular" FontSize="13" />
                     </VerticalStackLayout>
 
                     <!-- Separador e link de histórico -->

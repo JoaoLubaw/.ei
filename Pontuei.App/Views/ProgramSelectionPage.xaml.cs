@@ -385,6 +385,7 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
             return;
         }
 
+        DataChangeTracker.MarkChanged();
         await Shell.Current.GoToAsync("//home");
     }
 
@@ -395,7 +396,8 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
     {
         ProgramSelectItem? selected = _selectionOrder.Count > 0 ? _selectionOrder[0] : null;
 
-        var resultParams = new Dictionary<string, object>();
+        // Single-use: Shell must not hand this result to the history page again on later returns.
+        var resultParams = new ShellNavigationQueryParameters();
 
         if (selected is null || _isOtherSelected)
         {
@@ -438,7 +440,7 @@ public partial class ProgramSelectionPage : ContentPage, IQueryAttributable
             ? selected.LogoUrl
             : AppConstants.ResolveStorageUrl(program.LoyaltyProgramLogoUrl);
 
-        var resultParams = new Dictionary<string, object>
+        var resultParams = new ShellNavigationQueryParameters
         {
             ["selectedProgramId"] = program.LoyaltyProgramId,
             ["selectedProgramName"] = program.LoyaltyProgramName,

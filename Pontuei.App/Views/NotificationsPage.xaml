@@ -73,6 +73,7 @@
                                         <Label Grid.Column="1"
                                                Grid.Row="0"
                                                Text="{Binding FormattedPoints}"
+                                               IsVisible="{Binding HasPoints}"
                                                TextColor="#1A1A1A"
                                                FontFamily="PoppinsSemibold"
                                                FontSize="14"
