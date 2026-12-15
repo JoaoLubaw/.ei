@@ -52,7 +52,7 @@ public static class AdminUserSeeder
             UserPushNotificationsEnabled = false,
             UserAcceptedTerms = true,
             UserAcceptedTermsAt = DateTime.UtcNow,
-            UserAcceptedTermsVersion = "1.0.0",
+            UserAcceptedTermsVersion = Pontuei.Api.Commons.LegalTexts.CurrentTermsVersion,
             CreationTime = DateTime.UtcNow,
             CreationUser = "seed"
         };
