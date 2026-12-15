@@ -108,6 +108,21 @@ public class Transaction : BaseEntity
     public DateOnly? TransactionStatusUpdatedAt { get; set; }
 
     /// <summary>
+    /// When the status became Received or Disputed (server time). Starts the receipt retention period
+    /// (<see cref="Commons.MediaRetention"/>); the status date above is chosen by the user and may be backdated.
+    /// </summary>
+    [Column("transaction_closed_at"), DataMember]
+    public DateTime? TransactionClosedAt { get; set; }
+
+    /// <summary>When the user was notified that the receipts will be deleted.</summary>
+    [Column("transaction_media_purge_warned_at"), DataMember]
+    public DateTime? TransactionMediaPurgeWarnedAt { get; set; }
+
+    /// <summary>When the receipts were deleted at the end of the retention period.</summary>
+    [Column("transaction_media_purged_at"), DataMember]
+    public DateTime? TransactionMediaPurgedAt { get; set; }
+
+    /// <summary>
     /// Date by which the points should have been credited:
     /// <c>(item receipt date, or purchase date when the item hasn't been received yet) + deadline days</c>.
     /// </summary>

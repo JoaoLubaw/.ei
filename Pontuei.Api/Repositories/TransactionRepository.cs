@@ -211,6 +211,13 @@ public class TransactionRepository : BaseRepository, ITransactionRepository
         transaction.TransactionStatusUpdatedAt = statusEffectiveDate ?? BrazilTime.Today;
         _dbContext.Entry(transaction).Property(t => t.TransactionStatusUpdatedAt).IsModified = true;
 
+        // Received/Disputed close the transaction: the receipt retention period starts now.
+        if (newStatus is TransactionStatus.Received or TransactionStatus.Disputed)
+        {
+            transaction.TransactionClosedAt = DateTime.UtcNow;
+            _dbContext.Entry(transaction).Property(t => t.TransactionClosedAt).IsModified = true;
+        }
+
         transaction.UpdateTime = DateTime.UtcNow;
         _dbContext.Entry(transaction).Property(t => t.UpdateTime).IsModified = true;
 

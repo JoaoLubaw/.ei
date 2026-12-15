@@ -226,6 +226,7 @@ try
     // BACKGROUND JOB — Overdue Transaction Checker
     // =========================================================
     builder.Services.AddScoped<IOverdueTransactionJob, OverdueTransactionJob>();
+    builder.Services.AddScoped<IMediaRetentionJob, MediaRetentionJob>();
     builder.Services.AddHostedService<OverdueTransactionHostedService>();
 
     // =========================================================
