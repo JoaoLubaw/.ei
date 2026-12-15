@@ -252,6 +252,9 @@ public partial class AuthPage : ContentPage
 
     private async void OnLoginClicked(object sender, EventArgs e)
     {
+        // Also reached from the keyboard's "Go": ignore while a login is already running.
+        if (!LoginButton.IsEnabled) return;
+
         _ = LoginButton.PressAsync();
 
         ClearFieldError(LoginEmailBorder, null);
@@ -701,21 +704,35 @@ public partial class AuthPage : ContentPage
         }
     }
 
+    private bool _isVerifyingEmail;
+
     private async void OnVerifyEmailConfirmClicked(object sender, EventArgs e)
     {
+        if (_isVerifyingEmail) return; // a double tap would send the (now used) code again and show an error
+
         ClearFieldError(VerifyCodeFieldBorder, VerifyCodeError);
         string code = VerifyCodeEntry.Text?.Trim() ?? string.Empty;
 
         if (code.Length < 6)
         {
-            ShowFieldError(VerifyCodeFieldBorder, VerifyCodeError, "Código inválido.");
+            ShowFieldError(VerifyCodeFieldBorder, VerifyCodeError, "Digite os 6 números do código que enviamos por e-mail.");
             return;
         }
 
-        ApiResponse<EmptyDto> response = await _authApi.VerifyEmailAsync(new VerifyEmailRequestDto { Code = code });
+        _isVerifyingEmail = true;
+        ApiResponse<EmptyDto> response;
+        try
+        {
+            response = await _authApi.VerifyEmailAsync(new VerifyEmailRequestDto { Code = code });
+        }
+        finally
+        {
+            _isVerifyingEmail = false;
+        }
 
         if (response.IsSuccess)
         {
+            await Toast.Make("E-mail confirmado com sucesso!", ToastDuration.Short, 14).Show();
             await Shell.Current.GoToAsync("program-selection");
         }
         else

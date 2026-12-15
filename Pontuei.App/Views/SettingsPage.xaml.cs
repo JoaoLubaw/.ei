@@ -272,8 +272,8 @@ public partial class SettingsPage : BasePage
     {
         if (!IsVerifyingEmail)
         {
-            // Reenvia o código para o e-mail atual antes de abrir o painel
-            await _authApi.ResendVerificationEmailAsync(new ResendVerificationEmailRequestDto { UserEmail = UserEmail });
+            // Sends a fresh code to the current e-mail before opening the panel.
+            await ResendEmailCodeAsync();
 
             IsVerifyingEmail = true;
             // Anima os dois ao mesmo tempo: Esconde o alerta amarelo e Mostra o código
@@ -302,22 +302,93 @@ public partial class SettingsPage : BasePage
     private async void OnSubmitVerifyEmailClicked(object sender, EventArgs e)
     {
         if (_isBusy) return;
-        if (EmailCodeEntry.Text?.Length != 6) return;
+
+        string code = EmailCodeEntry.Text?.Trim() ?? string.Empty;
+        if (code.Length != 6 || !code.All(char.IsDigit))
+        {
+            ShowEmailCodeError("Digite os 6 números do código que enviamos por e-mail.");
+            return;
+        }
 
         _isBusy = true;
-        var response = await _authApi.VerifyEmailAsync(new VerifyEmailRequestDto { Code = EmailCodeEntry.Text });
+        SubmitEmailCodeButton.Text = "Verificando...";
+        SubmitEmailCodeButton.IsEnabled = false;
+
+        // The request runs with suppressToast: the result is shown here, under the code field.
+        var response = await _authApi.VerifyEmailAsync(new VerifyEmailRequestDto { Code = code });
+
         _isBusy = false;
+        SubmitEmailCodeButton.Text = "Verificar código";
+        SubmitEmailCodeButton.IsEnabled = true;
 
-        if (!response.IsSuccess) return; // erro já mostrado via toast; painel permanece aberto para nova tentativa
+        if (!response.IsSuccess)
+        {
+            // Panel stays open for another try.
+            ShowEmailCodeError(response.ErrorMessage ?? "Não foi possível verificar o código. Tente novamente.");
+            return;
+        }
 
+        bool wasEmailChange = !string.IsNullOrEmpty(PendingEmail);
         IsVerifyingEmail = false;
         IsEmailUnverified = false;
         EmailCodeEntry.Text = string.Empty;
+        EmailCodeError.IsVisible = false;
 
         await TogglePanelAnimationAsync(VerifyEmailPanel, false);
+        await CommunityToolkit.Maui.Alerts.Toast.Make(
+            wasEmailChange ? "E-mail alterado com sucesso!" : "E-mail confirmado com sucesso!",
+            CommunityToolkit.Maui.Core.ToastDuration.Short, 14).Show();
 
         // Confirming a pending change switches the account e-mail: reload it.
         await LoadUserAsync();
+    }
+
+    private void ShowEmailCodeError(string message)
+    {
+        EmailCodeError.Text = message;
+        EmailCodeError.IsVisible = true;
+    }
+
+    private void OnEmailCodeTextChanged(object? sender, TextChangedEventArgs e) => EmailCodeError.IsVisible = false;
+
+    private bool _isResendCooldown;
+
+    private async void OnResendEmailCodeTapped(object sender, TappedEventArgs e)
+    {
+        if (_isResendCooldown) return;
+        await ResendEmailCodeAsync();
+    }
+
+    /// <summary>Sends a new code (to the pending e-mail, if there is one) and tells the user what happened.</summary>
+    private async Task ResendEmailCodeAsync()
+    {
+        var response = await _authApi.ResendVerificationEmailAsync(new ResendVerificationEmailRequestDto { UserEmail = UserEmail });
+
+        string target = string.IsNullOrEmpty(PendingEmail) ? UserEmail : PendingEmail!;
+        string message = response.IsSuccess
+            ? $"Enviamos um novo código para {target}."
+            : response.StatusCode == System.Net.HttpStatusCode.TooManyRequests
+                ? "Um código foi enviado há pouco. Use o último recebido ou aguarde um minuto para pedir outro."
+                : response.ErrorMessage ?? "Não foi possível reenviar o código.";
+
+        await CommunityToolkit.Maui.Alerts.Toast.Make(message, CommunityToolkit.Maui.Core.ToastDuration.Long, 14).Show();
+
+        if (response.IsSuccess)
+            _ = StartResendCooldownAsync();
+    }
+
+    private async Task StartResendCooldownAsync()
+    {
+        _isResendCooldown = true;
+        ResendEmailCodeLabel.TextColor = Color.FromArgb("#9E9E9E");
+        for (int seconds = 60; seconds > 0; seconds--)
+        {
+            ResendEmailCodeLabel.Text = $"Reenviar código em {seconds}s";
+            await Task.Delay(1000);
+        }
+        ResendEmailCodeLabel.Text = "Não recebeu? Reenviar código";
+        ResendEmailCodeLabel.TextColor = Color.FromArgb("#3A6B4A");
+        _isResendCooldown = false;
     }
 
     private void OnNewPasswordChanged(object sender, TextChangedEventArgs e)

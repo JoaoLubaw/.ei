@@ -82,13 +82,22 @@
                     <Border.StrokeShape><RoundRectangle CornerRadius="24" /></Border.StrokeShape>
                     <Grid ColumnDefinitions="Auto,*,Auto" VerticalOptions="Center">
                         <Image Grid.Column="0" Source="lock.svg" WidthRequest="16" Margin="14,0,0,0" />
-                        <Entry Grid.Column="1" x:Name="EmailCodeEntry" Placeholder="Código numérico" Keyboard="Numeric" MaxLength="6" PlaceholderColor="#9E9E9E" TextColor="White" FontFamily="PoppinsRegular" FontSize="13" Margin="10,0" VerticalOptions="Center" />
+                        <Entry Grid.Column="1" x:Name="EmailCodeEntry" Placeholder="Código numérico" Keyboard="Numeric" MaxLength="6" PlaceholderColor="#9E9E9E" TextColor="White" FontFamily="PoppinsRegular" FontSize="13" Margin="10,0" VerticalOptions="Center" TextChanged="OnEmailCodeTextChanged" />
                     </Grid>
                 </Border>
 
+                <!-- Feedback of the code check: wrong/expired code, too many attempts... -->
+                <Label x:Name="EmailCodeError" IsVisible="False" TextColor="#C0392B" FontFamily="PoppinsRegular" FontSize="12" Margin="14,0,0,0" />
+
+                <Label x:Name="ResendEmailCodeLabel" Text="Não recebeu? Reenviar código" TextColor="#3A6B4A" FontFamily="PoppinsSemibold" FontSize="12" TextDecorations="Underline" Margin="14,0,0,0">
+                    <Label.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnResendEmailCodeTapped" />
+                    </Label.GestureRecognizers>
+                </Label>
+
                 <Grid ColumnDefinitions="*, *" ColumnSpacing="12" Margin="0,6,0,0">
                     <Button Grid.Column="0" Text="Cancelar" BackgroundColor="#965D5C" TextColor="White" HeightRequest="40" CornerRadius="20" Clicked="OnCancelVerifyEmailClicked"/>
-                    <Button Grid.Column="1" Text="Verificar código" BackgroundColor="#528F65" TextColor="White" HeightRequest="40" CornerRadius="20" Clicked="OnSubmitVerifyEmailClicked"/>
+                    <Button Grid.Column="1" x:Name="SubmitEmailCodeButton" Text="Verificar código" BackgroundColor="#528F65" TextColor="White" HeightRequest="40" CornerRadius="20" Clicked="OnSubmitVerifyEmailClicked"/>
                 </Grid>
             </VerticalStackLayout>
 
