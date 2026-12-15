@@ -319,6 +319,7 @@ public partial class ReorderProgramsPage : BasePage
 
             if (response.IsSuccess)
             {
+                DataChangeTracker.MarkChanged(); // the home cards follow this order
                 await Shell.Current.GoToAsync("..");
             }
         }

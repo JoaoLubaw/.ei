@@ -630,6 +630,10 @@ public class TransactionService : ITransactionService
         (ApiResult<TransactionMediaDto>? error, Transaction? transaction) = await GetOwnedTransactionAsync<TransactionMediaDto>(userId, transactionId, currentUserId);
         if (error != null) return error;
 
+        // Closed transactions only lose receipts (retention): no new files.
+        if (IsClosed(transaction!))
+            return new ApiResult<TransactionMediaDto>(InternalResultCode.TRANSACTION_NOT_PENDING, HttpStatusCode.BadRequest, null);
+
         int currentCount = await _transactionMediaRepository.GetByTransactionIdAsync(transactionId).CountAsync();
         if (currentCount >= MediaFileInspector.MaxMediaPerTransaction)
         {
@@ -685,6 +689,10 @@ public class TransactionService : ITransactionService
     {
         (ApiResult<IEnumerable<TransactionMediaDto>>? error, Transaction? transaction) = await GetOwnedTransactionAsync<IEnumerable<TransactionMediaDto>>(userId, transactionId, currentUserId);
         if (error != null) return error;
+
+        // Closed transactions only lose receipts (retention, or a removal through DeleteMedia): no new files.
+        if (IsClosed(transaction!))
+            return new ApiResult<IEnumerable<TransactionMediaDto>>(InternalResultCode.TRANSACTION_NOT_PENDING, HttpStatusCode.BadRequest, null);
 
         List<Guid> existingIds = await _transactionMediaRepository.GetByTransactionIdAsync(transactionId)
             .Select(m => m.TransactionMediaId)
@@ -810,6 +818,9 @@ public class TransactionService : ITransactionService
 
         return (null, transaction);
     }
+
+    private static bool IsClosed(Transaction transaction) =>
+        transaction.TransactionStatus is TransactionStatus.Received or TransactionStatus.Disputed;
 
     private TransactionDetailResponseDto ToDetailDto(Transaction transaction)
     {

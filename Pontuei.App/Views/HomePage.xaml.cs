@@ -10,7 +10,7 @@ using Pontuei.Shared.Enums;
 
 namespace Pontuei.App.Views;
 
-public partial class HomePage : BasePage
+public partial class HomePage : BasePage, IRefreshOnResume
 {
     // ── Serviços ──────────────────────────────────────────────────────────
     private readonly TransactionApiService _transactionApi;
@@ -31,6 +31,20 @@ public partial class HomePage : BasePage
         private set { _isLoading = value; OnPropertyChanged(); OnPropertyChanged(nameof(IsNotLoading)); }
     }
     public bool IsNotLoading => !_isLoading;
+
+    /// <summary>When the dashboard on screen was loaded (null = never): reloads only if stale.</summary>
+    private DataChangeTracker.Stamp? _loadedStamp;
+
+    private bool _loadFailed;
+    /// <summary>First load failed (offline, server down): shows a "try again" message instead of an empty screen.</summary>
+    public bool LoadFailed
+    {
+        get => _loadFailed;
+        private set { _loadFailed = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>The selected card has no pending transaction: explains what to do instead of an empty list.</summary>
+    public bool ShowEmptyTransactions => SelectedCard != null && CurrentTransactions.Count == 0 && CurrentGroups.Count == 0;
 
     // ── Coleções bindadas ─────────────────────────────────────────────────
     public ObservableCollection<DashboardCardItem> Cards { get; } = [];
@@ -103,8 +117,10 @@ public partial class HomePage : BasePage
         base.OnAppearing();
         BottomNav.SetActiveTab(Controls.BottomNavBar.NavTab.Home);
 
-        // Guard de onboarding — só roda uma vez por sessão de app
-        await LoadDashboardAsync();
+        // Coming back from a transaction/settings with nothing changed keeps the screen as it was
+        // (selected card, scroll); a change made in the app, another user or old data reloads it.
+        if (DataChangeTracker.IsStale(_loadedStamp))
+            await LoadDashboardAsync();
     }
 
     // ════════════════════════════════════════════════════════════════════════
@@ -117,12 +133,16 @@ public partial class HomePage : BasePage
     private async Task LoadDashboardAsync()
     {
         Guid? userId = AuthService.CurrentUserId;
-        if (userId is null) return;
+        if (userId is null || _isLoadingDashboard) return;
+        _isLoadingDashboard = true;
 
-        IsLoading = true;
-        Cards.Clear();
-        CurrentTransactions.Clear();
-        CurrentGroups.Clear();
+        // Another account's dashboard must never stay on screen.
+        if (_loadedStamp?.UserId != userId)
+            ClearDashboard();
+
+        // Spinner only when there is nothing to show; a refresh keeps the current cards meanwhile.
+        IsLoading = Cards.Count == 0;
+        LoadFailed = false;
 
         try
         {
@@ -139,11 +159,13 @@ public partial class HomePage : BasePage
                 }
 
                 ApplyDashboardSummary(response.Data);
+                _loadedStamp = DataChangeTracker.Current();
             }
             else
             {
                 System.Diagnostics.Debug.WriteLine(
                     $"[HomePage] Dashboard falhou: {response.ErrorMessage}");
+                LoadFailed = Cards.Count == 0;
             }
         }
         catch (Exception ex)
@@ -153,15 +175,39 @@ public partial class HomePage : BasePage
         finally
         {
             IsLoading = false;
+            _isLoadingDashboard = false;
         }
     }
 
-    private void ApplyDashboardSummary(GetDashboardSummaryResponseDto summary)
+    private bool _isLoadingDashboard;
+
+    public async Task RefreshIfStaleAsync()
+    {
+        if (DataChangeTracker.IsStale(_loadedStamp))
+            await LoadDashboardAsync();
+    }
+
+    private void ClearDashboard()
     {
         Cards.Clear();
+        CurrentTransactions.Clear();
+        CurrentGroups.Clear();
         SelectedCard = null;
+        _selectedCardIndex = 0;
         OnPropertyChanged(nameof(SelectedCard));
         OnPropertyChanged(nameof(HasCards));
+        OnPropertyChanged(nameof(ShowEmptyTransactions));
+    }
+
+    private async void OnRetryLoadTapped(object sender, TappedEventArgs e) => await LoadDashboardAsync();
+
+    private void ApplyDashboardSummary(GetDashboardSummaryResponseDto summary)
+    {
+        // Stay on the card the user was looking at (e.g. after adding a transaction to it).
+        int? previousProgramId = SelectedCard?.LoyaltyProgram?.LoyaltyProgramId;
+        bool previousWasOthers = SelectedCard?.IsOthersCard == true;
+
+        ClearDashboard();
 
         foreach (DashboardProgramCardDto programCard in summary.TopPrograms)
             Cards.Add(DashboardCardItem.FromProgramCard(programCard));
@@ -169,8 +215,17 @@ public partial class HomePage : BasePage
         if (summary.Others.PendingTransactions.Count > 0 || summary.Others.TotalPendingPoints > 0)
             Cards.Add(DashboardCardItem.FromOthersCard(summary.Others));
 
-        if (Cards.Count > 0)
-            SelectCard(0);
+        foreach (DashboardCardItem card in Cards)
+            card.IsCensored = _isCensored;
+
+        if (Cards.Count == 0) return;
+
+        int index = Cards.ToList().FindIndex(c => previousWasOthers
+            ? c.IsOthersCard
+            : previousProgramId != null && c.LoyaltyProgram?.LoyaltyProgramId == previousProgramId);
+
+        ResetCardTransforms();
+        SelectCard(Math.Max(index, 0));
     }
 
     // ════════════════════════════════════════════════════════════════════════
@@ -406,6 +461,8 @@ public partial class HomePage : BasePage
             TransactionsList.IsVisible = true;
             GroupedTransactionsList.IsVisible = false;
         }
+
+        OnPropertyChanged(nameof(ShowEmptyTransactions));
     }
 
     // ════════════════════════════════════════════════════════════════════════
@@ -453,7 +510,7 @@ public partial class HomePage : BasePage
     {
         if (e.Parameter is not DashboardTransactionItem item) return;
 
-        var navParams = new Dictionary<string, object>
+        var navParams = new ShellNavigationQueryParameters
         {
             { "transactionId", item.TransactionId.ToString() }
         };

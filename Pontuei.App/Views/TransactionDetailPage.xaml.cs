@@ -18,7 +18,7 @@ namespace Pontuei.App.Views;
 
 public enum TransactionDetailMode { Create, View, Edit }
 
-public partial class TransactionDetailPage : BasePage, IQueryAttributable
+public partial class TransactionDetailPage : BasePage, IQueryAttributable, IUnsavedChangesGuard
 {
     private CancellationTokenSource? _holdCts;
     private bool _isIncrementing;
@@ -43,10 +43,42 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
     private TransactionStatus _status = TransactionStatus.Pending;
     private DateOnly? _deadline;
 
+    /// <summary>Last state read from the API: "Cancelar" in edit mode goes back to it.</summary>
+    private TransactionDetailResponseDto? _loadedDto;
+    /// <summary>Form state when edit mode started, to know whether anything changed.</summary>
+    private string? _editSnapshot;
+    /// <summary>Set right before the page closes itself (after saving/deleting): no discard prompt.</summary>
+    private bool _isClosing;
+    /// <summary>Media list last received from the media page, so a re-delivered parameter isn't applied twice.</summary>
+    private List<MediaSlotModel>? _appliedMediaSlots;
+
+    /// <summary>Edits that would be lost if the page closed now (checked by AppShell before leaving).</summary>
+    public bool HasUnsavedChanges => !_isClosing && _mode switch
+    {
+        TransactionDetailMode.Create =>
+            !string.IsNullOrWhiteSpace(Description)
+            || !string.IsNullOrWhiteSpace(Store)
+            || _totalValue > 0
+            || _receiptDate.HasValue
+            || _mediaSlots.Any(s => !s.IsDeleted),
+        TransactionDetailMode.Edit => _editSnapshot != null && BuildSnapshot() != _editSnapshot,
+        _ => false
+    };
+
+    private string BuildSnapshot() => string.Join("|",
+        Description, Store, _totalValue, _purchaseDate, _receiptDate, _deadlineDays, _pointsPerReal,
+        _selectedProgram?.LoyaltyProgramId,
+        string.Join(",", _mediaSlots.Where(s => !s.IsDeleted).Select(s => s.OriginalMediaId?.ToString() ?? s.LocalPath)));
+
     /// <summary>Pending and Late transactions can still be edited and have their status updated.</summary>
     private bool IsOpen => _status is TransactionStatus.Pending or TransactionStatus.Late;
     // A lista que guarda o estado dos até 6 arquivos
     private List<MediaSlotModel> _mediaSlots = new();
+
+    /// <summary>Closed transactions: last day the receipts are kept (API retention rule).</summary>
+    private DateOnly? _mediaAvailableUntil;
+    /// <summary>When the receipts were deleted by the retention rule.</summary>
+    private DateTime? _mediaPurgedAt;
 
     /// <summary>Shown under the folder icon: how many files are attached (or how to add some).</summary>
     public string MediaSummaryText
@@ -54,14 +86,29 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
         get
         {
             int count = _mediaSlots.Count(s => !s.IsDeleted);
-            return count switch
+
+            if (count == 0 && _mediaPurgedAt is DateTime purgedAt)
+                return $"Comprovantes apagados em {purgedAt.ToLocalTime():dd/MM/yyyy}";
+
+            string files = count switch
             {
-                0 => "Adicionar comprovantes",
+                0 => _mode == TransactionDetailMode.View ? "Nenhum comprovante" : "Adicionar comprovantes",
                 1 => "1 arquivo",
                 _ => $"{count} arquivos"
             };
+
+            return count > 0 && _mediaAvailableUntil is DateOnly until
+                ? $"{files} · disponíveis até {until:dd/MM/yyyy}"
+                : files;
         }
     }
+
+    /// <summary>Explains the retention period on the media page of a closed transaction.</summary>
+    private string? MediaRetentionNote => _mediaPurgedAt is DateTime purgedAt
+        ? $"Os comprovantes desta transação foram apagados em {purgedAt.ToLocalTime():dd/MM/yyyy}, ao fim do prazo de guarda."
+        : _mediaAvailableUntil is DateOnly until
+            ? $"Os comprovantes ficam disponíveis até {until:dd/MM/yyyy} e depois são apagados. Toque num arquivo para abri-lo e salvar uma cópia."
+            : null;
 
     public string Description { get => _description; set { _description = value; OnPropertyChanged(); } }
     public string Store { get => _store; set { _store = value; OnPropertyChanged(); } }
@@ -157,8 +204,13 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
     public void ApplyQueryAttributes(IDictionary<string, object> query)
     {
         // 1. Recebe a lista de volta da tela de Mídias
-        if (query.TryGetValue("updatedMediaSlots", out var slotsObj) && slotsObj is List<MediaSlotModel> updatedSlots)
+        // Shell may hand earlier parameters to this page again when returning to it, so each one
+        // is applied only when it brings something new (a re-applied transactionId used to reload
+        // the page in the middle of an edit, dropping the new media and the edits).
+        if (query.TryGetValue("updatedMediaSlots", out var slotsObj) && slotsObj is List<MediaSlotModel> updatedSlots
+            && !ReferenceEquals(updatedSlots, _appliedMediaSlots))
         {
+            _appliedMediaSlots = updatedSlots;
             _mediaSlots = updatedSlots;
             OnPropertyChanged(nameof(MediaSummaryText));
         }
@@ -167,14 +219,17 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
         //    ApplyQueryAttributes é chamado antes da página estar pronta para async)
         if (query.TryGetValue("transactionId", out var idObj) && idObj != null)
         {
-            if (Guid.TryParse(idObj.ToString(), out var id) && id != Guid.Empty)
+            if (Guid.TryParse(idObj.ToString(), out var id) && id != Guid.Empty
+                && id != _transactionId && id != _pendingTransactionId)
             {
                 _pendingTransactionId = id;
             }
         }
 
         // 3. Recebeu programa da FAB na Home
-        if (query.TryGetValue("SelectedProgram", out var progObj) && progObj is LoyaltyProgramDto dto)
+        //    Only the initial value of a new transaction: never over a program already chosen.
+        if (query.TryGetValue("SelectedProgram", out var progObj) && progObj is LoyaltyProgramDto dto
+            && _mode == TransactionDetailMode.Create && _selectedProgram == null)
         {
             _selectedProgram = dto;
             UpdateProgramPill();
@@ -239,6 +294,7 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
         else
         {
             // ApiClient already showed the error; there's nothing to display here.
+            _isClosing = true;
             await Shell.Current.GoToAsync("..");
         }
     }
@@ -266,10 +322,16 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
 
         UpdateStatusButton.IsVisible = isView && IsOpen;
         UpdateStatusPanel.IsVisible = false;
+
+        // While creating/editing, the bottom bar becomes Cancelar/Salvar, always on screen: the
+        // nav bar's home button looked like "done" and dropped the form, and Salvar was below the fold.
         SaveCancelButtons.IsVisible = isCreateOrEdit;
+        BottomNav.IsVisible = isView;
+        _editSnapshot = mode == TransactionDetailMode.Edit ? BuildSnapshot() : null;
 
         OnPropertyChanged(nameof(IsReadOnly));
         OnPropertyChanged(nameof(IsEditable));
+        OnPropertyChanged(nameof(MediaSummaryText));
         OnPropertyChanged(nameof(CanClearReceiptDate)); // FIX 1: re-evaluate when mode changes
         NotifyDateDisplayChanged();
 
@@ -280,6 +342,7 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
 
     private void LoadFromDto(TransactionDetailResponseDto dto)
     {
+        _loadedDto = dto;
         _transactionId = dto.TransactionId;
         Description = dto.TransactionDescription;
         Store = dto.TransactionStore;
@@ -293,6 +356,8 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
         _deadline = dto.Deadline;
         _totalValue = dto.TransactionTotalValue;
         _cents = (long)(_totalValue * 100);
+        _mediaAvailableUntil = dto.MediaAvailableUntil;
+        _mediaPurgedAt = dto.MediaPurgedAt;
 
         _isInternalUpdate = true;
         PointsEntry.Text = _pointsPerReal.ToString("F1", CultureInfo.GetCultureInfo("pt-BR"));
@@ -321,6 +386,7 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
                 FileName = Path.GetFileName(m.TransactionMediaFileUrl ?? string.Empty)
             })
             .ToList();
+        _appliedMediaSlots = null;
         OnPropertyChanged(nameof(MediaSummaryText));
 
         OnPropertyChanged(nameof(FormattedPurchaseDate));
@@ -376,7 +442,7 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
     private void UpdatePoints()
     {
         decimal step = 0.1m;
-        if (_isIncrementing) _pointsPerReal = Math.Round(_pointsPerReal + step, 1);
+        if (_isIncrementing && _pointsPerReal < TransactionLimits.MaxPointsPerReal) _pointsPerReal = Math.Round(_pointsPerReal + step, 1);
         else if (_pointsPerReal > 0.1m) _pointsPerReal = Math.Round(_pointsPerReal - step, 1);
 
         PointsEntry.TextChanged -= OnPointsTextChanged;
@@ -448,7 +514,8 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
 
     private void OnPointsPlusPressed(object sender, EventArgs e)
     {
-        _pointsPerReal = Math.Round(_pointsPerReal + 0.1m, 1);
+        if (_pointsPerReal < TransactionLimits.MaxPointsPerReal)
+            _pointsPerReal = Math.Round(_pointsPerReal + 0.1m, 1);
         UpdatePointsEntry();
         StartHoldRepeat(incrementing: true);
     }
@@ -473,7 +540,10 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
         if (await PickDateAsync(_purchaseDate) is DateOnly picked)
         {
             _purchaseDate = picked;
+            // The box is bound to FormattedFirstDate: notifying only FormattedPurchaseDate left the
+            // old date on screen until another date refreshed the display.
             OnPropertyChanged(nameof(FormattedPurchaseDate));
+            NotifyDateDisplayChanged();
         }
     }
 
@@ -578,7 +648,7 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
     {
         if (_mode == TransactionDetailMode.View) return;
 
-        var navParams = new Dictionary<string, object> { { "mode", ProgramSelectionMode.Assign } };
+        var navParams = new ShellNavigationQueryParameters { { "mode", ProgramSelectionMode.Assign } };
         if (_selectedProgram != null) navParams.Add("selectedProgramId", _selectedProgram.LoyaltyProgramId);
 
         await Shell.Current.GoToAsync("program-selection", navParams);
@@ -587,11 +657,13 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
     private async void OnMediaTapped(object sender, TappedEventArgs e)
     {
         // Envia a lista pro usuário gerenciar (até 6 fotos/pdfs)
-        var navParams = new Dictionary<string, object>
+        // Single-use parameters: Shell must not hand them to the page again later.
+        var navParams = new ShellNavigationQueryParameters
         {
             { "isReadOnly", _mode == TransactionDetailMode.View },
             { "mediaSlots", _mediaSlots }
         };
+        if (MediaRetentionNote is string note) navParams.Add("retentionNote", note);
         await Shell.Current.GoToAsync("transaction-media", navParams);
     }
 
@@ -606,6 +678,9 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
         var result = await _transactionApi.DeleteTransactionAsync(userId.Value, _transactionId.Value);
         if (!result.IsSuccess) return; // ApiClient already showed the error; stay on the page
 
+        DataChangeTracker.MarkChanged();
+        _isClosing = true;
+        await Toast.Make("Transação excluída.", ToastDuration.Short).Show();
         await Shell.Current.GoToAsync("..");
     }
 
@@ -645,8 +720,10 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
 
         if (!res.IsSuccess) return false; // ApiClient already showed the error
 
+        DataChangeTracker.MarkChanged();
         _receiptDate = picked;
         _deadline = res.Data?.Deadline ?? _deadline;
+        if (res.Data != null) _loadedDto = res.Data;
         NotifyDateDisplayChanged();
         OnPropertyChanged(nameof(ReceiptDateTextColor));
         OnPropertyChanged(nameof(CanClearReceiptDate));
@@ -660,6 +737,12 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
         var userId = AuthService.CurrentUserId;
         if (userId == null || !_transactionId.HasValue) return;
 
+        // Final status: the transaction can't be edited or re-opened afterwards.
+        bool confirm = await DisplayAlertAsync("Marcar como contestada?",
+            "Use quando os pontos não caíram e você abriu uma reclamação com o programa. A transação sai da tela inicial e não poderá mais ser editada. Os comprovantes ficam guardados por 180 dias e depois são apagados.",
+            "Marcar", "Cancelar");
+        if (!confirm) return;
+
         var req = new UpdateTransactionStatusRequestDto
         {
             TransactionStatus = TransactionStatus.Disputed,
@@ -671,8 +754,10 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
         // On error ApiClient already showed the message: keep the panel open to try again.
         if (!res.IsSuccess) return;
 
+        DataChangeTracker.MarkChanged();
+        _isClosing = true;
         await Toast.Make("Transação marcada como contestada.", ToastDuration.Short).Show();
-        await Shell.Current.GoToAsync("//home");
+        await Shell.Current.GoToAsync("..");
     }
 
     private async void OnReceivedTapped(object sender, TappedEventArgs e)
@@ -706,8 +791,10 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
         // On error ApiClient already showed the message: keep the panel open to try again.
         if (!res.IsSuccess) return;
 
+        DataChangeTracker.MarkChanged();
+        _isClosing = true;
         await Toast.Make("Pontos recebidos com sucesso!", ToastDuration.Short).Show();
-        await Shell.Current.GoToAsync("//home");
+        await Shell.Current.GoToAsync("..");
     }
 
     private void OnCancelStatusUpdateTapped(object sender, TappedEventArgs e)
@@ -718,9 +805,27 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
 
     private async void OnCancelTapped(object sender, TappedEventArgs e)
     {
-        if (_mode == TransactionDetailMode.Edit) { SetMode(TransactionDetailMode.View); return; }
+        if (_isSaving) return;
+
+        if (_mode == TransactionDetailMode.Edit)
+        {
+            if (HasUnsavedChanges && !await ConfirmDiscardAsync()) return;
+
+            // Put back what was loaded: the fields kept the unsaved edits before.
+            ClearAllErrors();
+            if (_loadedDto != null) LoadFromDto(_loadedDto);
+            SetMode(TransactionDetailMode.View);
+            return;
+        }
+
+        // Create: AppShell asks before discarding a filled-in form.
         await Shell.Current.GoToAsync("..");
     }
+
+    private Task<bool> ConfirmDiscardAsync() => DisplayAlertAsync(
+        "Descartar alterações?",
+        "As alterações feitas nesta transação não serão salvas.",
+        "Descartar", "Continuar editando");
 
     private void OnPointsTextChanged(object? sender, TextChangedEventArgs e)
     {
@@ -743,6 +848,14 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
 
     private bool _isSaving;
 
+    private void SetSaving(bool saving)
+    {
+        _isSaving = saving;
+        SaveButtonLabel.Text = saving ? "Salvando..." : "Salvar";
+        SaveButtonBorder.Opacity = saving ? 0.6 : 1;
+        CancelButtonBorder.Opacity = saving ? 0.6 : 1;
+    }
+
     private async void OnSaveTapped(object sender, TappedEventArgs e)
     {
         if (_isSaving) return;
@@ -750,33 +863,30 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
         var userId = AuthService.CurrentUserId;
         if (userId == null) return;
 
-        _isSaving = true;
+        bool isCreate = _mode == TransactionDetailMode.Create;
+        SetSaving(true);
 
         try
         {
             Guid currentTxId;
 
-            // 1. SALVAR TRANSAÇÃO NA API
-            if (_mode == TransactionDetailMode.Create)
+            // 1. Transaction fields. On error ApiClient already showed the message: stay on the form.
+            if (isCreate)
             {
                 var req = new CreateTransactionRequestDto
                 {
-                    TransactionDescription = Description,
-                    TransactionStore = Store,
+                    TransactionDescription = Description.Trim(),
+                    TransactionStore = Store.Trim(),
                     TransactionTotalValue = _totalValue,
                     TransactionPurchaseDate = _purchaseDate,
-                    TransactionItemReceiptDate = _receiptDate, // FIX 1: null when not yet received
+                    TransactionItemReceiptDate = _receiptDate, // null when not yet received
                     TransactionReceiptDeadlineDays = (short)_deadlineDays,
                     TransactionPointsPerReal = _pointsPerReal,
                     LoyaltyProgramId = _selectedProgram!.LoyaltyProgramId
                 };
 
                 var res = await _transactionApi.CreateTransactionAsync(userId.Value, req);
-                if (!res.IsSuccess || res.Data == null)
-                {
-                    await Toast.Make(res.ErrorMessage ?? "Não foi possível salvar a transação.", ToastDuration.Long, 14).Show();
-                    return;
-                }
+                if (!res.IsSuccess || res.Data == null) return;
 
                 currentTxId = res.Data.TransactionId;
                 _transactionId = currentTxId;
@@ -786,8 +896,8 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
                 currentTxId = _transactionId!.Value;
                 var req = new UpdateTransactionRequestDto
                 {
-                    TransactionDescription = Description,
-                    TransactionStore = Store,
+                    TransactionDescription = Description.Trim(),
+                    TransactionStore = Store.Trim(),
                     TransactionTotalValue = _totalValue,
                     TransactionPurchaseDate = _purchaseDate,
                     TransactionItemReceiptDate = _receiptDate,
@@ -797,74 +907,96 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
                 };
 
                 var res = await _transactionApi.UpdateTransactionAsync(userId.Value, currentTxId, req);
-                if (!res.IsSuccess)
-                {
-                    await Toast.Make(res.ErrorMessage ?? "Não foi possível salvar a transação.", ToastDuration.Long, 14).Show();
-                    return;
-                }
+                if (!res.IsSuccess) return;
             }
             else return;
 
-            // 2. SINCRONIZAR MÍDIAS NA API via Bulk Replace
-            // Só envia se o usuário tocou em alguma coisa (adicionou ou removeu arquivo)
-            bool hasMediaChanges = _mediaSlots.Any(s => s.IsDeleted || !string.IsNullOrEmpty(s.LocalPath));
+            DataChangeTracker.MarkChanged();
 
-            if (hasMediaChanges)
+            // 2. Media (only when something was added or removed).
+            bool mediaSaved = await SyncMediaAsync(userId.Value, currentTxId);
+
+            if (isCreate)
             {
-                // Arquivos locais novos (não deletados); as mídias já existentes vão por ID (keepMediaIds)
-                var streams = new List<Stream>();
-                var filesToUpload = new List<(Stream stream, string fileName, string contentType)>();
-
-                foreach (var slot in _mediaSlots.Where(s => !s.IsDeleted && !string.IsNullOrEmpty(s.LocalPath)))
-                {
-                    if (!File.Exists(slot.LocalPath!)) continue;
-
-                    var stream = File.OpenRead(slot.LocalPath!);
-                    streams.Add(stream); // guardamos para fechar depois
-
-                    string ext = Path.GetExtension(slot.LocalPath).ToLower();
-                    string mime = ext == ".pdf" ? "application/pdf"
-                                : ext == ".png" ? "image/png"
-                                : "image/jpeg";
-
-                    filesToUpload.Add((stream, Path.GetFileName(slot.LocalPath!), mime));
-                }
-
-                try
-                {
-                    // Existing media the user kept (not deleted, not replaced by a local file), in display order.
-                    // The API removes any existing media that is not in this list.
-                    var keepMediaIds = _mediaSlots
-                        .Where(s => !s.IsDeleted && string.IsNullOrEmpty(s.LocalPath) && s.OriginalMediaId.HasValue)
-                        .Select(s => s.OriginalMediaId!.Value)
-                        .ToList();
-
-                    var mediaRes = await _transactionApi.BulkReplaceMediaAsync(userId.Value, currentTxId, keepMediaIds, filesToUpload);
-
-                    if (!mediaRes.IsSuccess)
-                    {
-                        await Toast.Make(
-                            "Transação salva, mas ocorreu um erro ao sincronizar as mídias.",
-                            ToastDuration.Long, 14).Show();
-                    }
-                }
-                finally
-                {
-                    // Garante que todos os streams são fechados mesmo em caso de erro
-                    foreach (var s in streams) s.Dispose();
-                }
+                // The transaction exists now: saving again would create a duplicate, so leave the form.
+                _isClosing = true;
+                await Toast.Make(mediaSaved
+                        ? "Transação criada."
+                        : "Transação criada, mas os comprovantes não foram enviados. Abra a transação para tentar de novo.",
+                    mediaSaved ? ToastDuration.Short : ToastDuration.Long, 14).Show();
+                await Shell.Current.GoToAsync("..");
             }
-
-            await Shell.Current.GoToAsync("..");
+            else
+            {
+                // Edit: stay on the transaction, showing what the API saved.
+                await Toast.Make(mediaSaved
+                        ? "Alterações salvas."
+                        : "Alterações salvas, mas os comprovantes não foram atualizados. Tente de novo.",
+                    mediaSaved ? ToastDuration.Short : ToastDuration.Long, 14).Show();
+                await LoadTransactionFromApiAsync(currentTxId);
+            }
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[TransactionDetailPage] OnSaveTapped error: {ex.Message}");
+            System.Diagnostics.Debug.WriteLine($"[TransactionDetailPage] OnSaveTapped error: {ex}");
             await Toast.Make("Ocorreu um erro ao salvar a transação. Tente novamente.", ToastDuration.Long, 14).Show();
         }
         finally
         {
-            _isSaving = false;
+            SetSaving(false);
+        }
+    }
+
+    /// <summary>
+    /// Sends the media changes (kept ids + new files) in one request. True when there was nothing
+    /// to send or the API accepted it.
+    /// </summary>
+    private async Task<bool> SyncMediaAsync(Guid userId, Guid transactionId)
+    {
+        bool hasMediaChanges = _mediaSlots.Any(s => s.IsDeleted || !string.IsNullOrEmpty(s.LocalPath));
+        if (!hasMediaChanges) return true;
+
+        var streams = new List<Stream>();
+        try
+        {
+            var filesToUpload = new List<(Stream stream, string fileName, string contentType)>();
+            foreach (var slot in _mediaSlots.Where(s => !s.IsDeleted && !string.IsNullOrEmpty(s.LocalPath)))
+            {
+                if (!File.Exists(slot.LocalPath!)) continue;
+
+                var stream = File.OpenRead(slot.LocalPath!);
+                streams.Add(stream);
+
+                // The API detects the real type from the content; this is only the declared type.
+                string ext = Path.GetExtension(slot.LocalPath)!.ToLowerInvariant();
+                string mime = ext switch
+                {
+                    ".pdf" => "application/pdf",
+                    ".png" => "image/png",
+                    ".webp" => "image/webp",
+                    _ => "image/jpeg"
+                };
+
+                filesToUpload.Add((stream, Path.GetFileName(slot.LocalPath!), mime));
+            }
+
+            // Existing media the user kept, in display order. The API removes any other existing media.
+            var keepMediaIds = _mediaSlots
+                .Where(s => !s.IsDeleted && string.IsNullOrEmpty(s.LocalPath) && s.OriginalMediaId.HasValue)
+                .Select(s => s.OriginalMediaId!.Value)
+                .ToList();
+
+            var mediaRes = await _transactionApi.BulkReplaceMediaAsync(userId, transactionId, keepMediaIds, filesToUpload);
+            return mediaRes.IsSuccess;
+        }
+        finally
+        {
+            foreach (var s in streams) s.Dispose();
+
+            // The resized copies made on picking aren't needed anymore: after this the page either
+            // closes (create) or reloads from the API (edit).
+            foreach (var slot in _mediaSlots.Where(s => !string.IsNullOrEmpty(s.LocalPath)))
+                UploadImagePreparer.DeletePrepared(slot.LocalPath);
         }
     }
 
@@ -899,9 +1031,27 @@ public partial class TransactionDetailPage : BasePage, IQueryAttributable
 
         if (_receiptDate.HasValue && _receiptDate.Value < _purchaseDate)
         {
-            Toast.Make("A data de recebimento dos itens não pode ser anterior à data da compra.", ToastDuration.Long, 14).Show();
+            _ = Toast.Make("A data de recebimento dos itens não pode ser anterior à data da compra.", ToastDuration.Long, 14).Show();
             isValid = false;
         }
+
+        if (_pointsPerReal <= 0 || _pointsPerReal > TransactionLimits.MaxPointsPerReal)
+        {
+            _ = Toast.Make($"A pontuação por real deve ficar entre 0,1 e {TransactionLimits.MaxPointsPerReal:N0}.", ToastDuration.Long, 14).Show();
+            isValid = false;
+        }
+
+        if (_totalValue > TransactionLimits.MaxAmount)
+        {
+            ShowFieldError(TotalValueBorder, TotalValueError, "Valor acima do permitido.");
+            isValid = false;
+        }
+
+        // The form is long: bring the first field with an error into view.
+        VisualElement? firstError = new VisualElement?[] { DescriptionBorder, StoreBorder, TotalValueBorder }
+            .FirstOrDefault(b => b is Border { StrokeThickness: > 0 });
+        if (firstError != null)
+            _ = MainScroll.ScrollToAsync(firstError, ScrollToPosition.Center, true);
 
         return isValid;
     }

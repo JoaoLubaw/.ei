@@ -15,7 +15,7 @@
     <!-- Must match "package_name" in google-services.json -->
     <ApplicationId>com.pontuei.app</ApplicationId>
     <!-- Version shown to users: bump on each release (semver). -->
-    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <ApplicationDisplayVersion>1.1.0</ApplicationDisplayVersion>
     <!-- Build number (Android versionCode, must always increase): CI passes the UTC build time
          as yyDDDHHMM (-p:ApplicationVersion=...); local builds stay at 1. -->
     <ApplicationVersion>1</ApplicationVersion>
@@ -27,7 +27,15 @@
        (Firebase App Distribution / GitHub release). -->
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <AndroidPackageFormats>aab;apk</AndroidPackageFormats>
+    <!-- R8 shrinks/optimizes the Java bytecode of the bindings (Firebase, Play Services, AndroidX...):
+         the Play Console reported 19.8 MB of DEX with "low" optimization and no R8 config.
+         Keep rules for code reached only through JNI/reflection: Platforms/Android/proguard.cfg. -->
+    <AndroidLinkTool>r8</AndroidLinkTool>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProguardConfiguration Include="Platforms\Android\proguard.cfg" />
+  </ItemGroup>
 
   <ItemGroup>
     <!-- Icon: beige background (appicon.svg) + the .ei logo (appiconfg.png, rendered from the

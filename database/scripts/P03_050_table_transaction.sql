@@ -33,6 +33,10 @@ CREATE TABLE public.transaction
 
 	transaction_status_updated_at date NULL,	-- Date of the last status change.
 
+	transaction_closed_at timestamptz NULL,	-- When the status became Received/Disputed (server time). Starts the receipt retention period.
+	transaction_media_purge_warned_at timestamptz NULL,	-- When the user was notified that the receipts will be deleted.
+	transaction_media_purged_at timestamptz NULL,	-- When the receipts were deleted at the end of the retention period.
+
 	-- Audit columns
 	row_creation_time timestamptz NOT NULL   DEFAULT CURRENT_TIMESTAMP,	-- Row creation time.
 	row_update_time timestamptz NOT NULL   DEFAULT CURRENT_TIMESTAMP,	-- Row last update time.
@@ -85,6 +89,10 @@ CREATE INDEX transaction_user_status_idx ON public.transaction (user_id, transac
 ;
 
 CREATE INDEX transaction_purchase_date_idx ON public.transaction (transaction_purchase_date)
+;
+
+CREATE INDEX transaction_media_retention_idx ON public.transaction (transaction_closed_at)
+	WHERE transaction_closed_at IS NOT NULL AND transaction_media_purged_at IS NULL
 ;
 
 CREATE TRIGGER transaction_upd_trigger BEFORE UPDATE
@@ -148,6 +156,18 @@ COMMENT ON COLUMN public.transaction.transaction_status
 
 COMMENT ON COLUMN public.transaction.transaction_status_updated_at
 	IS 'Timestamp of the last status change.'
+;
+
+COMMENT ON COLUMN public.transaction.transaction_closed_at
+	IS 'When the status became Received or Disputed (server time). Starts the receipt retention period.'
+;
+
+COMMENT ON COLUMN public.transaction.transaction_media_purge_warned_at
+	IS 'When the user was notified that the receipts will be deleted (7 days before).'
+;
+
+COMMENT ON COLUMN public.transaction.transaction_media_purged_at
+	IS 'When the receipts were deleted at the end of the retention period.'
 ;
 
 COMMENT ON COLUMN public.transaction.row_creation_time

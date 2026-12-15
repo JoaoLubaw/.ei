@@ -105,6 +105,18 @@ public class TransactionDetailResponseDto
     /// </summary>
     [JsonPropertyName("medias")]
     public List<TransactionMediaDto> Medias { get; set; } = [];
+
+    /// <summary>
+    /// Closed transactions: last day the receipts stay available before being deleted
+    /// (60 days after "Received", 180 after "Disputed", always at least 7 days after the notice).
+    /// Null while the transaction is open or after the receipts were deleted.
+    /// </summary>
+    [JsonPropertyName("mediaAvailableUntil")]
+    public DateOnly? MediaAvailableUntil { get; set; }
+
+    /// <summary>When the receipts were deleted at the end of the retention period, if they were.</summary>
+    [JsonPropertyName("mediaPurgedAt")]
+    public DateTime? MediaPurgedAt { get; set; }
 }
 
 /// <summary>

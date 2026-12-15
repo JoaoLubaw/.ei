@@ -35,7 +35,7 @@ public partial class BottomNavBar : ContentView
     {
         if (_currentTab == NavTab.Home)
         {
-            var navParams = new Dictionary<string, object>();
+            var navParams = new ShellNavigationQueryParameters();
 
             // Se a Home "injetou" o programa atual na NavBar, nós repassamos pra tela de criação
             if (CurrentProgram != null)

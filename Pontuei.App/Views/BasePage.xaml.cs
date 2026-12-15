@@ -184,11 +184,28 @@ public partial class BasePage : ContentPage
         await LoadUnreadBadgeCountAsync();
     }
 
+    // The badge count is shared by every page: fetched at most once a minute instead of on every
+    // page change (each one was a request), and refetched right after notifications change.
+    private static readonly TimeSpan UnreadCountMaxAge = TimeSpan.FromSeconds(60);
+    private static int? _cachedUnreadCount;
+    private static Guid? _cachedUnreadUserId;
+    private static DateTime _unreadFetchedAtUtc;
+
+    /// <summary>Forces the next page to fetch the unread count (notification read, push received...).</summary>
+    public static void InvalidateUnreadBadge() => _cachedUnreadCount = null;
+
     private async Task LoadUnreadBadgeCountAsync()
     {
         // Verifica se o usuário está logado
         Guid? userId = AuthService.CurrentUserId;
         if (userId == null) return;
+
+        if (_cachedUnreadCount is int cached && _cachedUnreadUserId == userId
+            && DateTime.UtcNow - _unreadFetchedAtUtc < UnreadCountMaxAge)
+        {
+            _navBar.UpdateUnreadBadge(cached);
+            return;
+        }
 
         try
         {
@@ -202,7 +219,9 @@ public partial class BasePage : ContentPage
 
                 if (response.IsSuccess)
                 {
-                    // Atualiza a interface
+                    _cachedUnreadCount = response.Data;
+                    _cachedUnreadUserId = userId;
+                    _unreadFetchedAtUtc = DateTime.UtcNow;
                     _navBar.UpdateUnreadBadge(response.Data);
                 }
             }

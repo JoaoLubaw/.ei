@@ -31,5 +31,6 @@ VALUES
 INSERT INTO public.db_version (version_number, version_notes) VALUES
     ('1.0.0', 'First database version.'),
     ('1.0.1', 'Date-time columns converted to timestamptz'),
-    ('1.0.2', 'Readable card colours for Esfera, Livelo and Latam Pass')
+    ('1.0.2', 'Readable card colours for Esfera, Livelo and Latam Pass'),
+    ('1.0.3', 'Receipt retention: closed_at, purge notice and purge dates on transaction')
 ;

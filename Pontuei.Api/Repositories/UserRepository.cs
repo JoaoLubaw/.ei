@@ -76,7 +76,7 @@ public class UserRepository : BaseRepository, IUserRepository
             CreationUser = createdBy,
             UserAcceptedTerms = requestDto.UserAcceptedTerms,
             UserAcceptedTermsAt = DateTime.UtcNow,
-            UserAcceptedTermsVersion = "1.0.0"
+            UserAcceptedTermsVersion = Pontuei.Api.Commons.LegalTexts.CurrentTermsVersion
         };
 
         _dbContext.Users.Add(user);

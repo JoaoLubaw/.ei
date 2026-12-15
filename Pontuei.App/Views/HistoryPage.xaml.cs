@@ -11,7 +11,7 @@ using Pontuei.Shared.Enums;
 
 namespace Pontuei.App.Views;
 
-public partial class HistoryPage : BasePage, IQueryAttributable
+public partial class HistoryPage : BasePage, IQueryAttributable, IRefreshOnResume
 {
     private readonly TransactionApiService _transactionApi;
 
@@ -20,9 +20,28 @@ public partial class HistoryPage : BasePage, IQueryAttributable
     public bool IsLoading
     {
         get => _isLoading;
-        set { _isLoading = value; OnPropertyChanged(); OnPropertyChanged(nameof(IsNotLoading)); }
+        set
+        {
+            _isLoading = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsNotLoading));
+            OnPropertyChanged(nameof(ShowFullLoading));
+            OnPropertyChanged(nameof(HasNoTransactions));
+            OnPropertyChanged(nameof(LoadMoreText));
+        }
     }
     public bool IsNotLoading => !_isLoading;
+
+    /// <summary>Big spinner only while the list is empty; "Carregar mais" shows its own state.</summary>
+    public bool ShowFullLoading => _isLoading && Transactions.Count == 0;
+    public bool HasNoTransactions => !_isLoading && Transactions.Count == 0;
+    public string EmptyText => _currentLoyaltyProgramId.HasValue || Filters.Any(f => f.IsSelected)
+        ? "Nenhuma transação encontrada com esses filtros."
+        : "Quando uma compra tiver os pontos recebidos ou for contestada, ela aparece aqui.";
+    public string LoadMoreText => _isLoading ? "Carregando..." : "Carregar mais";
+
+    /// <summary>When the list on screen was loaded (null = never): reloads only if stale.</summary>
+    private DataChangeTracker.Stamp? _loadedStamp;
 
     // ── Propriedades do Programa Selecionado ──────────────────────────────
     private string _selectedProgramName = "Todos";
@@ -85,8 +104,17 @@ public partial class HistoryPage : BasePage, IQueryAttributable
         base.OnAppearing();
         BottomNav?.SetActiveTab(Controls.BottomNavBar.NavTab.History);
 
-        // Carrega as transações ao entrar na tela
-        await LoadTransactionsAsync();
+        // Another account: start over without the previous user's filters.
+        if (_loadedStamp is { } stamp && stamp.UserId != AuthService.CurrentUserId)
+        {
+            SetupFilters();
+            UpdateSelectedProgram(null, "Todos", string.Empty, string.Empty, string.Empty);
+        }
+
+        // Returning from a transaction with nothing changed keeps the list, its loaded pages and
+        // the scroll position; a new filter, a change made in the app or old data reloads it.
+        if (DataChangeTracker.IsStale(_loadedStamp))
+            await LoadTransactionsAsync();
     }
 
     /// <summary>
@@ -146,12 +174,14 @@ public partial class HistoryPage : BasePage, IQueryAttributable
         int version = ++_loadVersion;
         int page = append ? _currentPage + 1 : 1;
 
-        IsLoading = true;
         if (!append)
         {
             Transactions.Clear();
             HasMore = false;
+            _loadedStamp = null;
+            OnPropertyChanged(nameof(EmptyText));
         }
+        IsLoading = true;
 
         try
         {
@@ -210,6 +240,7 @@ public partial class HistoryPage : BasePage, IQueryAttributable
 
                 _currentPage = page;
                 HasMore = page < response.Data.TotalPages;
+                if (!append) _loadedStamp = DataChangeTracker.Current();
             }
         }
         catch (Exception ex)
@@ -221,6 +252,12 @@ public partial class HistoryPage : BasePage, IQueryAttributable
             if (version == _loadVersion)
                 IsLoading = false;
         }
+    }
+
+    public async Task RefreshIfStaleAsync()
+    {
+        if (DataChangeTracker.IsStale(_loadedStamp))
+            await LoadTransactionsAsync();
     }
 
     private async void OnLoadMoreClicked(object sender, EventArgs e)
@@ -243,6 +280,8 @@ public partial class HistoryPage : BasePage, IQueryAttributable
     // Método para ser chamado quando o usuário selecionar um programa no Switcher
     public void UpdateSelectedProgram(int? programId, string name, string logoUrl, string primaryHex, string secondaryHex)
     {
+        // A different program: the OnAppearing that follows the return from the filter reloads.
+        if (programId != _currentLoyaltyProgramId) _loadedStamp = null;
         _currentLoyaltyProgramId = programId;
         SelectedProgramName = name;
         SelectedProgramLogo = logoUrl;
@@ -317,7 +356,7 @@ public partial class HistoryPage : BasePage, IQueryAttributable
 
     private async void OnChangeProgramTapped(object sender, TappedEventArgs e)
     {
-        var navParams = new Dictionary<string, object>
+        var navParams = new ShellNavigationQueryParameters
         {
             { "mode", nameof(ProgramSelectionMode.Filter) }
         };
@@ -334,7 +373,7 @@ public partial class HistoryPage : BasePage, IQueryAttributable
     {
         if (e.Parameter is not HistoryTransactionItem item) return;
 
-        var navParams = new Dictionary<string, object>
+        var navParams = new ShellNavigationQueryParameters
         {
             { "transactionId", item.TransactionId.ToString() }
         };

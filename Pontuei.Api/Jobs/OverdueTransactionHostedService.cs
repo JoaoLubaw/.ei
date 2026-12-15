@@ -73,6 +73,19 @@ public class OverdueTransactionHostedService : BackgroundService
         {
             _logger.LogError(ex, "[OverdueHostedService] Unhandled exception during job execution.");
         }
+
+        // Receipt retention runs on the same daily schedule; its failure never affects the overdue check.
+        await using AsyncServiceScope retentionScope = _scopeFactory.CreateAsyncScope();
+        IMediaRetentionJob retentionJob = retentionScope.ServiceProvider.GetRequiredService<IMediaRetentionJob>();
+
+        try
+        {
+            await retentionJob.ExecuteAsync(stoppingToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "[OverdueHostedService] Unhandled exception during the receipt retention job.");
+        }
     }
 
     private static TimeSpan CalculateDelayUntilNextRun(TimeOnly targetTime)
