@@ -9,7 +9,9 @@
              NavigationPage.HasNavigationBar="False"
              BackgroundColor="#EDE8E8">
 
-    <ScrollView VerticalScrollBarVisibility="Never" 
+    <Grid>
+    <ScrollView x:Name="MainScroll"
+                VerticalScrollBarVisibility="Never"
                 Padding="0,0,0,110">
 
         <VerticalStackLayout Spacing="0">
@@ -88,7 +90,7 @@
                         <Border.Shadow>
                             <Shadow Brush="Black" Offset="0,2" Radius="6" Opacity="0.06" />
                         </Border.Shadow>
-                        <Entry x:Name="DescriptionEntry" Text="{Binding Description}" Placeholder="Ex: TV Samsung 55&quot;"
+                        <Entry x:Name="DescriptionEntry" Text="{Binding Description}" Placeholder="Ex: TV Samsung 55&quot;" MaxLength="256"
                                PlaceholderColor="#BDBDBD" TextColor="#1A1A1A" FontFamily="PoppinsRegular" FontSize="15"
                                Margin="16,12" IsReadOnly="{Binding IsReadOnly}" TextChanged="OnFieldTextChanged" />
                     </Border>
@@ -103,7 +105,7 @@
                         <Border.Shadow>
                             <Shadow Brush="Black" Offset="0,2" Radius="6" Opacity="0.06" />
                         </Border.Shadow>
-                        <Entry x:Name="StoreEntry" Text="{Binding Store}" Placeholder="Ex: Casas Bahia"
+                        <Entry x:Name="StoreEntry" Text="{Binding Store}" Placeholder="Ex: Casas Bahia" MaxLength="256"
                                PlaceholderColor="#BDBDBD" TextColor="#1A1A1A" FontFamily="PoppinsRegular" FontSize="15"
                                Margin="16,12" IsReadOnly="{Binding IsReadOnly}" TextChanged="OnFieldTextChanged" />
                     </Border>
@@ -141,12 +143,17 @@
                                 <Shadow Brush="Black" Offset="0,2" Radius="6" Opacity="0.06" />
                             </Border.Shadow>
                             <Grid ColumnDefinitions="*, Auto" Padding="12,10">
+                                <!-- The whole date is tappable, not only the 20 px icon. -->
                                 <Label Grid.Column="0"
                                     Text="{Binding FormattedFirstDate}"
                                     TextColor="#1A1A1A"
                                     FontFamily="PoppinsRegular"
                                     FontSize="14"
-                                    VerticalOptions="Center" />
+                                    VerticalOptions="Center">
+                                    <Label.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnPickPurchaseDateTapped" />
+                                    </Label.GestureRecognizers>
+                                </Label>
                                 <Image Grid.Column="1"
                                     Source="calendar.svg"
                                     IsVisible="{Binding IsEditable}"
@@ -182,13 +189,18 @@
                                     TextColor="{Binding ReceiptDateTextColor}"
                                     FontFamily="PoppinsRegular"
                                     FontSize="14"
-                                    VerticalOptions="Center" />
+                                    VerticalOptions="Center">
+                                    <Label.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnPickReceiptDateTapped" />
+                                    </Label.GestureRecognizers>
+                                </Label>
                                 <Label Grid.Column="1"
                                     Text="×"
                                     IsVisible="{Binding CanClearReceiptDate}"
                                     TextColor="#BDBDBD"
                                     FontSize="18"
-                                    WidthRequest="24"
+                                    WidthRequest="32"
+                                    HorizontalTextAlignment="Center"
                                     HorizontalOptions="Center"
                                     VerticalOptions="Center">
                                     <Label.GestureRecognizers>
@@ -485,6 +497,9 @@
             </Border>
         </VerticalStackLayout>
 
+        <Label Text="Depois de fechada, a transação guarda os comprovantes por 60 dias (180 se contestada) e então eles são apagados. Avisamos 7 dias antes."
+               TextColor="#6B6B6B" FontFamily="PoppinsRegular" FontSize="11" />
+
         <VerticalStackLayout Spacing="6">
             <Label Text="PONTOS RECEBIDOS" TextColor="#9E9E9E" FontFamily="PoppinsSemibold" FontSize="11" />
             <Border BackgroundColor="#F5F5F5" StrokeThickness="0" HeightRequest="44" Padding="0">
@@ -559,71 +574,75 @@
                            VerticalOptions="Center" />
                 </Border>
 
-                <!-- ── BOTÕES CANCELAR / SALVAR (modo Criar e Editar) ──── -->
-                <Grid x:Name="SaveCancelButtons"
-                      ColumnDefinitions="*, 16, *"
-                      Margin="0,16,0,0"
-                      IsVisible="True">
-
-                    <!-- CANCELAR -->
-                    <Border Grid.Column="0"
-                            StrokeThickness="0"
-                            HeightRequest="52">
-                        <Border.StrokeShape>
-                            <RoundRectangle CornerRadius="26" />
-                        </Border.StrokeShape>
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
-                                <GradientStop Color="#8B3A3A" Offset="0.0" />
-                                <GradientStop Color="#6B2525" Offset="1.0" />
-                            </LinearGradientBrush>
-                        </Border.Background>
-                        <Border.Shadow>
-                            <Shadow Brush="Black" Offset="0,3" Radius="8" Opacity="0.2" />
-                        </Border.Shadow>
-                        <Border.GestureRecognizers>
-                            <TapGestureRecognizer Tapped="OnCancelTapped" />
-                        </Border.GestureRecognizers>
-                        <Label Text="Cancelar"
-                               TextColor="White"
-                               FontFamily="PoppinsSemibold"
-                               FontSize="15"
-                               HorizontalOptions="Center"
-                               VerticalOptions="Center" />
-                    </Border>
-
-                    <!-- SALVAR -->
-                    <Border Grid.Column="2"
-                            StrokeThickness="0"
-                            HeightRequest="52">
-                        <Border.StrokeShape>
-                            <RoundRectangle CornerRadius="26" />
-                        </Border.StrokeShape>
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
-                                <GradientStop Color="#4E8A61" Offset="0.0" />
-                                <GradientStop Color="#3A6B4A" Offset="1.0" />
-                            </LinearGradientBrush>
-                        </Border.Background>
-                        <Border.Shadow>
-                            <Shadow Brush="Black" Offset="0,3" Radius="8" Opacity="0.2" />
-                        </Border.Shadow>
-                        <Border.GestureRecognizers>
-                            <TapGestureRecognizer Tapped="OnSaveTapped" />
-                        </Border.GestureRecognizers>
-                        <Label Text="Salvar"
-                               TextColor="White"
-                               FontFamily="PoppinsSemibold"
-                               FontSize="15"
-                               HorizontalOptions="Center"
-                               VerticalOptions="Center" />
-                    </Border>
-                </Grid>
-
             </VerticalStackLayout>
             <!-- ── FIM FORMULÁRIO ─────────────────────────────────────── -->
 
         </VerticalStackLayout>
     </ScrollView>
+
+    <!-- ── BOTÕES CANCELAR / SALVAR (modo Criar e Editar) ──── -->
+    <!-- Fixed at the bottom in place of the nav bar (hidden in these modes), so Salvar is
+         always visible and the nav bar's home button can't be mistaken for "done". -->
+    <Grid x:Name="SaveCancelButtons"
+          VerticalOptions="End"
+          BackgroundColor="#EDE8E8"
+          Padding="24,12,24,28"
+          ColumnDefinitions="*, 16, *"
+          IsVisible="True">
+
+        <BoxView Grid.ColumnSpan="3" HeightRequest="1" Color="#D0C8C8" VerticalOptions="Start" Margin="0,-12,0,0" />
+
+        <!-- CANCELAR -->
+        <Border x:Name="CancelButtonBorder"
+                Grid.Column="0"
+                StrokeThickness="0"
+                HeightRequest="52">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="26" />
+            </Border.StrokeShape>
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                    <GradientStop Color="#8B3A3A" Offset="0.0" />
+                    <GradientStop Color="#6B2525" Offset="1.0" />
+                </LinearGradientBrush>
+            </Border.Background>
+            <Border.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnCancelTapped" />
+            </Border.GestureRecognizers>
+            <Label Text="Cancelar"
+                   TextColor="White"
+                   FontFamily="PoppinsSemibold"
+                   FontSize="15"
+                   HorizontalOptions="Center"
+                   VerticalOptions="Center" />
+        </Border>
+
+        <!-- SALVAR -->
+        <Border x:Name="SaveButtonBorder"
+                Grid.Column="2"
+                StrokeThickness="0"
+                HeightRequest="52">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="26" />
+            </Border.StrokeShape>
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                    <GradientStop Color="#4E8A61" Offset="0.0" />
+                    <GradientStop Color="#3A6B4A" Offset="1.0" />
+                </LinearGradientBrush>
+            </Border.Background>
+            <Border.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnSaveTapped" />
+            </Border.GestureRecognizers>
+            <Label x:Name="SaveButtonLabel"
+                   Text="Salvar"
+                   TextColor="White"
+                   FontFamily="PoppinsSemibold"
+                   FontSize="15"
+                   HorizontalOptions="Center"
+                   VerticalOptions="Center" />
+        </Border>
+    </Grid>
+    </Grid>
 
 </views:BasePage>

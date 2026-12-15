@@ -15,17 +15,16 @@
             <Grid ColumnDefinitions="*, Auto" Margin="0,0,0,4">
                 <Label Grid.Column="0" Text="MÍDIAS" TextColor="#1A1A1A" FontSize="20" FontFamily="PoppinsSemibold" VerticalOptions="Center" />
                 
-                <Image Grid.Column="1" Source="pen.svg" WidthRequest="20" HeightRequest="20" VerticalOptions="Center" IsVisible="{Binding ShowPenIcon}">
-                    <!-- With files: toggles the trash buttons on each file -->
-                    <Image.GestureRecognizers>
-                        <TapGestureRecognizer Tapped="OnToggleEditModeTapped" />
-                    </Image.GestureRecognizers>
-                </Image>
+                <Label Grid.Column="1" Text="{Binding CountText}" TextColor="#6B6B6B" FontSize="12" FontFamily="PoppinsRegular" VerticalOptions="Center" />
             </Grid>
             <BoxView HeightRequest="1" Color="#1A1A1A" Margin="0,0,0,12" />
 
-            <Label Text="Essa seção é reservada para manter comprovantes e notas (Imagens ou PDFs) de sua compra bonificada. O limite é de até 6 arquivos."
+            <Label Text="Guarde aqui comprovantes e notas (fotos ou PDFs) da sua compra bonificada: até 6 arquivos. As fotos são reduzidas automaticamente; PDFs podem ter até 10 MB. Toque num arquivo para abri-lo."
                    TextColor="#4A4A4A" FontSize="11" FontFamily="PoppinsRegular" LineHeight="1.2" Margin="0,0,0,24" />
+
+            <Border IsVisible="{Binding HasRetentionNote}" BackgroundColor="#FFF4D6" StrokeThickness="0" Padding="14,10" Margin="0,-12,0,20" StrokeShape="RoundRectangle 10">
+                <Label Text="{Binding RetentionNote}" TextColor="#6B5A2B" FontSize="12" FontFamily="PoppinsRegular" />
+            </Border>
 
             <FlexLayout BindableLayout.ItemsSource="{Binding ActiveSlots}"
                         Wrap="Wrap"
@@ -47,10 +46,11 @@
                                     <Label Text="PDF" FontSize="10" TextColor="#6B6B6B" FontFamily="PoppinsSemibold" HorizontalOptions="Center"/>
                                 </VerticalStackLayout>
 
-                                    <Border WidthRequest="32" HeightRequest="32" BackgroundColor="#90000000" StrokeThickness="0" HorizontalOptions="End" VerticalOptions="Start" Margin="6" 
+                                    <!-- Remove: always visible while editing (it used to need the pen first, which nobody found). -->
+                                    <Border WidthRequest="36" HeightRequest="36" BackgroundColor="#B0000000" StrokeThickness="0" HorizontalOptions="End" VerticalOptions="Start" Margin="4"
                                             IsVisible="{Binding ShowRemove}">
-                                        
-                                        <Border.StrokeShape><RoundRectangle CornerRadius="16" /></Border.StrokeShape>
+
+                                        <Border.StrokeShape><RoundRectangle CornerRadius="18" /></Border.StrokeShape>
                                         <Image Source="trash.svg" WidthRequest="16" HeightRequest="16" HorizontalOptions="Center" VerticalOptions="Center" />
                                     <Border.GestureRecognizers>
                                         <TapGestureRecognizer Tapped="OnRemoveMediaTapped" CommandParameter="{Binding .}" />
@@ -70,9 +70,15 @@
                 <VerticalStackLayout HorizontalOptions="Center" VerticalOptions="Center" Spacing="2">
                     <Label Text="+" TextColor="#3A6B4A" FontSize="40" FontFamily="PoppinsRegular" HorizontalOptions="Center" />
                     <Label Text="Adicionar comprovantes" TextColor="#3f3838" FontSize="14" FontFamily="PoppinsSemibold" HorizontalOptions="Center" />
-                    <Label Text="Fotos ou PDFs, até 10 MB cada" TextColor="#6B6B6B" FontSize="11" FontFamily="PoppinsRegular" HorizontalOptions="Center" />
+                    <Label Text="Fotos ou PDFs (PDF até 10 MB)" TextColor="#6B6B6B" FontSize="11" FontFamily="PoppinsRegular" HorizontalOptions="Center" />
                 </VerticalStackLayout>
             </Border>
+
+            <!-- Picked photos being resized/converted -->
+            <HorizontalStackLayout IsVisible="{Binding IsPreparing}" HorizontalOptions="Center" Spacing="8" Margin="0,0,0,12">
+                <ActivityIndicator IsRunning="{Binding IsPreparing}" Color="#3A6B4A" HeightRequest="20" WidthRequest="20" />
+                <Label Text="Preparando arquivos..." TextColor="#6B6B6B" FontSize="12" FontFamily="PoppinsRegular" VerticalOptions="Center" />
+            </HorizontalStackLayout>
 
             <!-- With files: a smaller "add" button below them -->
             <Border IsVisible="{Binding ShowAddButton}" HeightRequest="52" BackgroundColor="#E2DDDD" StrokeShape="RoundRectangle 12" Stroke="#AFA8A8" StrokeThickness="1">

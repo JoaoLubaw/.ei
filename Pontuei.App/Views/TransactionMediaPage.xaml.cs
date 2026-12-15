@@ -11,38 +11,39 @@ using Pontuei.App.Services;
 
 namespace Pontuei.App.Views;
 
-public partial class TransactionMediaPage : BasePage, IQueryAttributable
+public partial class TransactionMediaPage : BasePage, IQueryAttributable, IUnsavedChangesGuard
 {
     private const long MaxFileSizeBytes = 10 * 1024 * 1024;
     private const int MaxFiles = 6;
+
+    /// <summary>One client for opening remote files (a new HttpClient per tap leaks sockets).</summary>
+    private static readonly HttpClient DownloadClient = new() { Timeout = TimeSpan.FromSeconds(60) };
+
+    /// <summary>Files already downloaded in this app session, by media id: opening again is instant.</summary>
+    private static readonly Dictionary<Guid, string> DownloadedFiles = new();
+
+    private string _initialSignature = string.Empty;
+    private bool _isClosing;
+    private bool _isOpeningFile;
+
+    /// <summary>Files added or removed and not confirmed yet (AppShell asks before dropping them).</summary>
+    public bool HasUnsavedChanges => !_isClosing && IsEditable && BuildSignature() != _initialSignature;
+
+    private string BuildSignature() => string.Join(",",
+        _allSlots.Where(s => !s.IsDeleted).Select(s => s.OriginalMediaId?.ToString() ?? s.LocalPath));
 
     private bool _isReadOnly;
     private List<MediaSlotModel> _allSlots = new();
 
     public bool IsEditable => !_isReadOnly;
+
+    /// <summary>Closed transactions: until when the receipts are kept (or that they were deleted).</summary>
+    public string? RetentionNote { get; private set; }
+    public bool HasRetentionNote => !string.IsNullOrEmpty(RetentionNote);
     public bool IsReadOnly => _isReadOnly;
 
     // Mostra na tela apenas os arquivos que não foram marcados para exclusão
     public ObservableCollection<MediaSlotModel> ActiveSlots { get; set; } = new();
-
-    /// <summary>Remove mode: shows the trash button on each file (toggled by the pen).</summary>
-    private bool _isEditModeActive;
-    public bool IsEditModeActive
-    {
-        get => _isEditModeActive;
-        set
-        {
-            _isEditModeActive = value;
-            OnPropertyChanged();
-            foreach (MediaSlotModel slot in _allSlots)
-                slot.ShowRemove = value && IsEditable;
-        }
-    }
-
-    private void OnToggleEditModeTapped(object sender, TappedEventArgs e)
-    {
-        IsEditModeActive = !IsEditModeActive;
-    }
 
     private bool HasMedia => ActiveSlots.Count > 0;
 
@@ -51,16 +52,15 @@ public partial class TransactionMediaPage : BasePage, IQueryAttributable
     public bool ShowEmptyAddTile => IsEditable && !HasMedia;
     public bool ShowAddButton => CanAddMedia && HasMedia;
     public bool ShowEmptyReadOnly => IsReadOnly && !HasMedia;
-    public bool ShowPenIcon => IsEditable && HasMedia;
+    public string CountText => $"{ActiveSlots.Count} de {MaxFiles} arquivos";
 
     private void NotifyMediaStateChanged()
     {
-        if (!HasMedia) IsEditModeActive = false;
         OnPropertyChanged(nameof(CanAddMedia));
         OnPropertyChanged(nameof(ShowEmptyAddTile));
         OnPropertyChanged(nameof(ShowAddButton));
         OnPropertyChanged(nameof(ShowEmptyReadOnly));
-        OnPropertyChanged(nameof(ShowPenIcon));
+        OnPropertyChanged(nameof(CountText));
     }
 
     public TransactionMediaPage()
@@ -80,24 +80,26 @@ public partial class TransactionMediaPage : BasePage, IQueryAttributable
             _isReadOnly = isRo;
         }
 
+        RetentionNote = query.TryGetValue("retentionNote", out var note) ? note as string : null;
+        OnPropertyChanged(nameof(RetentionNote));
+        OnPropertyChanged(nameof(HasRetentionNote));
+
         if (query.TryGetValue("mediaSlots", out var slotsObj) && slotsObj is List<MediaSlotModel> slots)
         {
             // Work on a copy: "Cancelar" must leave the transaction's media untouched;
             // only "Salvar" hands the edited list back.
             _allSlots = slots.Select(slot => slot.Clone()).ToList();
+            _initialSignature = BuildSignature();
         }
 
-        // Recebe a lista atualizada devolvida pela tela de mídias ao voltar
-        if (query.TryGetValue("updatedMediaSlots", out var updatedObj) && updatedObj is List<MediaSlotModel> updatedSlots)
-        {
-            _allSlots = updatedSlots;
-        }
     }
 
     protected override void OnAppearing()
     {
         base.OnAppearing();
         BottomNav.SetActiveTab(Controls.BottomNavBar.NavTab.Details);
+        // Editing: Cancelar/Confirmar are the way out (the nav bar's home would drop the changes).
+        BottomNav.IsVisible = IsReadOnly;
 
         OnPropertyChanged(nameof(IsEditable));
         OnPropertyChanged(nameof(IsReadOnly));
@@ -110,16 +112,25 @@ public partial class TransactionMediaPage : BasePage, IQueryAttributable
         ActiveSlots.Clear();
         foreach (var slot in _allSlots.Where(s => !s.IsDeleted))
         {
-            slot.ShowRemove = IsEditModeActive && IsEditable;
+            slot.ShowRemove = IsEditable;
             ActiveSlots.Add(slot);
         }
         NotifyMediaStateChanged();
     }
 
+    private bool _isPreparing;
+    /// <summary>Picked photos are being resized/converted: shows a spinner, blocks a second pick.</summary>
+    public bool IsPreparing
+    {
+        get => _isPreparing;
+        private set { _isPreparing = value; OnPropertyChanged(); }
+    }
+
     private async void OnAddMediaTapped(object sender, TappedEventArgs e)
     {
-        if (!CanAddMedia) return;
+        if (!CanAddMedia || IsPreparing) return;
 
+        IEnumerable<FileResult?>? results;
         try
         {
             var customFileType = new FilePickerFileType(new Dictionary<DevicePlatform, IEnumerable<string>>
@@ -127,55 +138,105 @@ public partial class TransactionMediaPage : BasePage, IQueryAttributable
                 { DevicePlatform.Android, new[] { "image/*", "application/pdf" } }
             });
 
-            var options = new PickOptions
+            results = await FilePicker.Default.PickMultipleAsync(new PickOptions
             {
-                PickerTitle = "Selecione Imagens ou PDFs (Até 6)",
+                PickerTitle = $"Selecione imagens ou PDFs (até {MaxFiles})",
                 FileTypes = customFileType
-            };
+            });
+        }
+        catch (Exception ex)
+        {
+            // User cancelled or the system denied access.
+            System.Diagnostics.Debug.WriteLine($"[TransactionMediaPage] Picker: {ex.Message}");
+            return;
+        }
 
-            // Permite seleção múltipla!
-            var results = await FilePicker.Default.PickMultipleAsync(options);
+        if (results == null) return;
 
-            if (results != null)
+        List<string> rejected = new();
+        bool reachedLimit = false;
+        IsPreparing = true;
+        try
+        {
+            foreach (FileResult? result in results)
             {
-                foreach (var result in results)
+                if (result == null) continue;
+
+                if (ActiveSlots.Count >= MaxFiles)
                 {
-                    if (ActiveSlots.Count >= MaxFiles)
-                    {
-                        await DisplayAlertAsync("Limite", "Você atingiu o limite máximo de 6 mídias.", "OK");
-                        break;
-                    }
-
-                    // Same limit as the API (10 MB per file): reject before uploading.
-                    if (new FileInfo(result.FullPath).Length > MaxFileSizeBytes)
-                    {
-                        await DisplayAlertAsync("Arquivo muito grande", $"\"{result.FileName}\" tem mais de 10 MB e não foi adicionado.", "OK");
-                        continue;
-                    }
-
-                    var newSlot = new MediaSlotModel
-                    {
-                        LocalPath = result.FullPath,
-                        FileName = result.FileName
-                    };
-
-                    newSlot.ShowRemove = IsEditModeActive && IsEditable;
-                    _allSlots.Add(newSlot);
-                    ActiveSlots.Add(newSlot);
+                    reachedLimit = true;
+                    break;
                 }
+
+                MediaSlotModel? slot = await PrepareSlotAsync(result);
+                if (slot == null)
+                {
+                    rejected.Add(result.FileName);
+                    continue;
+                }
+
+                slot.ShowRemove = IsEditable;
+                _allSlots.Add(slot);
+                ActiveSlots.Add(slot);
                 NotifyMediaStateChanged();
             }
         }
-        catch (Exception)
+        finally
         {
-            // Usuário cancelou ou o sistema negou permissão
+            IsPreparing = false;
+            NotifyMediaStateChanged();
         }
+
+        if (rejected.Count > 0)
+        {
+            await DisplayAlertAsync("Arquivo não adicionado",
+                $"{string.Join(", ", rejected.Select(n => $"\"{n}\""))}: só são aceitas imagens e PDFs de até 10 MB.", "OK");
+        }
+
+        if (reachedLimit)
+            await DisplayAlertAsync("Limite", $"Você atingiu o limite de {MaxFiles} arquivos. Os demais não foram adicionados.", "OK");
+    }
+
+    /// <summary>
+    /// PDFs go as they are (up to the API's 10 MB). Images are resized and re-encoded as JPEG on the
+    /// device (rotation applied, HEIC converted), so the upload is small and any camera format works.
+    /// Null when the file can't be used.
+    /// </summary>
+    private static async Task<MediaSlotModel?> PrepareSlotAsync(FileResult result)
+    {
+        string path = result.FullPath;
+        long size;
+        try { size = new FileInfo(path).Length; }
+        catch { return null; }
+
+        if (UploadImagePreparer.IsPdf(path))
+        {
+            if (size > MaxFileSizeBytes) return null;
+            return new MediaSlotModel { LocalPath = path, FileName = result.FileName, FileType = TransactionMediaFileType.Pdf };
+        }
+
+        if (size > UploadImagePreparer.MaxSourceBytes) return null;
+
+        string? prepared = await UploadImagePreparer.PrepareAsync(path);
+        if (prepared == null || new FileInfo(prepared).Length > MaxFileSizeBytes)
+        {
+            UploadImagePreparer.DeletePrepared(prepared);
+            return null;
+        }
+
+        return new MediaSlotModel
+        {
+            LocalPath = prepared,
+            FileName = Path.ChangeExtension(result.FileName, ".jpg"),
+            FileType = TransactionMediaFileType.Image
+        };
     }
 
     private async void OnMediaItemTapped(object sender, TappedEventArgs e)
     {
-        if (e.Parameter is MediaSlotModel slot)
+        if (e.Parameter is MediaSlotModel slot && !_isOpeningFile)
         {
+            _isOpeningFile = true;
             try
             {
                 if (!string.IsNullOrEmpty(slot.LocalPath) && File.Exists(slot.LocalPath))
@@ -195,26 +256,32 @@ public partial class TransactionMediaPage : BasePage, IQueryAttributable
 
                     if (Uri.TryCreate(targetUri, UriKind.Absolute, out var uri))
                     {
-                        // 2. Avisamos o usuário que o arquivo está carregando
-                        await Toast.Make("Abrindo arquivo...", ToastDuration.Short).Show();
+                        string? cacheFilePath = null;
+                        if (slot.OriginalMediaId is Guid mediaId
+                            && DownloadedFiles.TryGetValue(mediaId, out string? cached) && File.Exists(cached))
+                        {
+                            cacheFilePath = cached;
+                        }
 
-                        // 3. Baixamos o arquivo do storage (URL assinada) direto para o celular
-                        using var client = new HttpClient();
-                        var response = await client.GetAsync(uri);
-                        response.EnsureSuccessStatusCode();
+                        if (cacheFilePath == null)
+                        {
+                            await Toast.Make("Abrindo arquivo...", ToastDuration.Short).Show();
 
-                        byte[] fileBytes = await response.Content.ReadAsByteArrayAsync();
+                            // Downloaded from storage (pre-signed URL), streamed straight to the cache folder.
+                            using var response = await DownloadClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead);
+                            response.EnsureSuccessStatusCode();
 
-                        // 4. Salvamos o arquivo com um nome SEGURO e CURTO no Cache
-                        string extension = slot.IsPdf ? ".pdf" : ".jpg";
+                            // Short, clean name: the URL's file name carries the pre-signed query.
+                            // Images are stored as WebP by the API.
+                            string extension = slot.IsPdf ? ".pdf" : ".webp";
+                            cacheFilePath = Path.Combine(FileSystem.CacheDirectory, $"doc_{Guid.NewGuid():N}"[..12] + extension);
 
-                        // Geramos um nome único, limpo e curto. Ignoramos o slot.FileName original
-                        // porque ele pode estar poluído com tokens de segurança da URL pré-assinada.
-                        string safeFileName = $"doc_{Guid.NewGuid().ToString("N").Substring(0, 8)}{extension}";
+                            await using (var source = await response.Content.ReadAsStreamAsync())
+                            await using (var target = File.Create(cacheFilePath))
+                                await source.CopyToAsync(target);
 
-                        string cacheFilePath = Path.Combine(FileSystem.CacheDirectory, safeFileName);
-
-                        await File.WriteAllBytesAsync(cacheFilePath, fileBytes);
+                            if (slot.OriginalMediaId is Guid id) DownloadedFiles[id] = cacheFilePath;
+                        }
 
                         // 5. Pedimos para o celular abrir o arquivo LOCAL
                         await Launcher.Default.OpenAsync(new OpenFileRequest
@@ -231,6 +298,10 @@ public partial class TransactionMediaPage : BasePage, IQueryAttributable
                 System.Diagnostics.Debug.WriteLine($"Erro ao abrir mídia: {ex.Message}");
                 await DisplayAlertAsync("Erro", "Não foi possível abrir o arquivo. Verifique sua conexão ou se possui um aplicativo compatível instalado.", "OK");
             }
+            finally
+            {
+                _isOpeningFile = false;
+            }
         }
     }
 
@@ -240,12 +311,18 @@ public partial class TransactionMediaPage : BasePage, IQueryAttributable
 
         if (e.Parameter is MediaSlotModel slot)
         {
-            bool confirm = await DisplayAlertAsync("Remover", "Deseja remover este arquivo?", "Sim", "Não");
-            if (confirm)
+            // A file just picked is easy to add again; one already saved asks first.
+            bool alreadySaved = slot.OriginalMediaId.HasValue;
+            if (alreadySaved && !await DisplayAlertAsync("Remover", "Deseja remover este arquivo? Ele será apagado ao salvar a transação.", "Remover", "Cancelar"))
+                return;
+
+            if (alreadySaved) slot.IsDeleted = true; // the API removes it when the transaction is saved
+            else
             {
-                slot.IsDeleted = true; // Marcamos como deletado para a API saber o que excluir depois
-                RefreshActiveSlots();
+                _allSlots.Remove(slot);
+                UploadImagePreparer.DeletePrepared(slot.LocalPath);
             }
+            RefreshActiveSlots();
         }
     }
 
@@ -256,8 +333,10 @@ public partial class TransactionMediaPage : BasePage, IQueryAttributable
 
     private async void OnSaveTapped(object sender, TappedEventArgs e)
     {
-        // Devolvemos a lista completa (incluindo os marcados como IsDeleted)
-        var navParams = new Dictionary<string, object>
+        // The whole list goes back (including the ones marked IsDeleted). Single-use parameters:
+        // Shell must not deliver this list to the transaction page again on a later return.
+        _isClosing = true;
+        var navParams = new ShellNavigationQueryParameters
         {
             { "updatedMediaSlots", _allSlots }
         };
